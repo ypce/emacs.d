@@ -7,6 +7,8 @@
 ;; `vp/sidebar-next-buffer'). Each buffer line carries its buffer in
 ;; the `vp/sidebar' text property. A group tag carries its key in
 ;; `vp/sidebar-group' instead, so row motion and hl-line skip it.
+;; Commands look for the sidebar on the selected frame; hooks and
+;; timers look on all frames.
 ;;; Code:
 
 (require 'hl-line)
@@ -23,7 +25,8 @@
 (defconst vp/sidebar-name "*Sidebar*")
 
 (defvar vp/sidebar-width 22
-  "Sidebar width in columns. It stays fixed; the display cuts long rows.")
+  "Sidebar width in columns. It stays fixed; `vp/sidebar--cap' cuts long
+rows with a ….")
 
 (defface vp/sidebar-attention '((t :foreground "#ff2d55"))
   "Face for a buffer that waits for user action."
@@ -33,11 +36,13 @@
   "Face for a group name."
   :group 'convenience)
 
-(defvar vp/sidebar-tag-width 10
-  "Columns for the name in a group tag. The display cuts longer names.")
+(defface vp/sidebar-count '((t :foreground "#9580FF" :weight bold))
+  "Face for the icon and buffer count of a folded group."
+  :group 'convenience)
 
 (defface vp/sidebar-dim '((t :foreground "#6E6A86"))
-  "Face for the dim parts: dot, parent folder, unsaved mark, idle session."
+  "Face for the dim parts: open group icon, parent folder, unsaved mark,
+idle session."
   :group 'convenience)
 
 (defface vp/sidebar-claude '((t :foreground "#d97757"))
@@ -62,7 +67,7 @@ The rest of the name is `vp/sidebar-claude'.")
 
 (defvar vp/sidebar--groups nil
   "Groups as last drawn: ((GROUP (STATE . BUFFER)...)...).
-STATE is (LABEL MODIFIED WORKING); see `vp/sidebar--row-state'.")
+STATE is what a row shows; see `vp/sidebar--row-state'.")
 
 (defvar vp/sidebar--timer nil)
 
@@ -73,7 +78,9 @@ STATE is (LABEL MODIFIED WORKING); see `vp/sidebar--row-state'.")
   "Animation steps so far: the spinner frame and the shimmer position.")
 
 (defvar vp/sidebar--git (make-hash-table :test #'equal)
-  "Group key -> (STATE . CHECKED-AT). STATE is t (dirty), nil, or `none'.")
+  "Group key -> (STATE . CHECKED-AT).
+STATE is t (dirty), nil (clean), or `none' (no repo, or not known
+yet). A CHECKED-AT of 0 forces a check at the next update.")
 
 (defvar-local vp/sidebar--group-cache nil
   "(DIRECTORY . GROUP); project lookup is too slow per redraw.
@@ -82,6 +89,9 @@ Keyed on the directory, so Dired and Eshell regroup when they move.")
 (defvar-local vp/sidebar--working nil
   "Non-nil while a Claude session works on a prompt.
 Claude Code hooks set it; see `vp/sidebar-set-working'.")
+
+(defvar-local vp/sidebar--font-width nil
+  "Width of the sidebar's default font at the last draw.")
 
 (defvar-local vp/sidebar--activity nil
   "What a working Claude session does now, such as \"Edit init.el\".")
@@ -119,9 +129,7 @@ A path keys the group, so folders that share a name stay apart;
 (defun vp/sidebar--group-label (group)
   "GROUP as shown: the last part of a path, else GROUP itself."
   (let ((base (file-name-nondirectory group)))
-    (if (or (string-empty-p base) (not (file-name-absolute-p group)))
-        group
-      base)))
+    (if (string-empty-p base) group base)))
 
 (defun vp/sidebar--group-parent (group)
   "Name of the folder above GROUP if GROUP is a path, else nil.
@@ -142,33 +150,41 @@ notes, which belong to no folder."
   (with-current-buffer buf
     (unless (bound-and-true-p remember-notes-mode)
       (unless (equal (car vp/sidebar--group-cache) default-directory)
-      (setq vp/sidebar--group-cache
+        (setq vp/sidebar--group-cache
               (cons default-directory (vp/sidebar--dir-group default-directory))))
       (cdr vp/sidebar--group-cache))))
 
 (defun vp/sidebar--row-label (buf)
   "Label of BUF: a session's activity or terminal title, else its name.
-Claude Code sets the title from the first request; /rename changes it."
-  (let ((name (buffer-name buf)))
-    (or (and (vp/sidebar--session-p buf)
-             (or (buffer-local-value 'vp/sidebar--activity buf)
-                 (buffer-local-value 'ghostel-title buf)))
-        ;; *claude-code[proj:x]* -> proj:x, *eshell*<2> -> eshell<2>
-        (replace-regexp-in-string
-         "\\`\\*\\(?:claude-code\\[\\(.*\\)\\]\\|\\(.*?\\)\\)\\*\\(<[0-9]+>\\)?\\'"
-         "\\1\\2\\3" name))))
+Claude Code sets the title from the first request; /rename changes it.
+A newline would split the row, so it becomes a space."
+  (string-replace
+   "\n" " "
+   (or (and (vp/sidebar--session-p buf)
+            (seq-find (lambda (s) (length> s 0))
+                      (list (buffer-local-value 'vp/sidebar--activity buf)
+                            (buffer-local-value 'ghostel-title buf))))
+       ;; *claude-code[proj:x]* -> proj:x, *eshell*<2> -> eshell<2>
+       (replace-regexp-in-string
+        "\\`\\*\\(?:claude-code\\[\\(.*\\)\\]\\|\\(.*?\\)\\)\\*\\(<[0-9]+>\\)?\\'"
+        "\\1\\2\\3" (buffer-name buf)))))
 
-(defun vp/sidebar--working-p (buf)
-  "Non-nil if BUF, a Claude session, works on a prompt."
-  (buffer-local-value 'vp/sidebar--working buf))
+(defun vp/sidebar-working-p (buf)
+  "Non-nil if BUF, a Claude session, works on a prompt.
+A dead claude process runs no Stop hook, so it counts as idle."
+  (and (buffer-local-value 'vp/sidebar--working buf)
+       (process-live-p (get-buffer-process buf))))
 
 (defun vp/sidebar--row-state (buf)
-  "(LABEL MODIFIED WORKING) of BUF: what its row shows.
+  "(LABEL MODIFIED WORKING WAITING MODE) of BUF: what its row shows.
 MODIFIED is non-nil for a file buffer with unsaved changes, WORKING
-for a Claude session that works on a prompt."
+for a Claude session that works on a prompt, WAITING for a buffer
+that waits for user action. MODE picks the icon."
   (list (vp/sidebar--row-label buf)
         (and (buffer-file-name buf) (buffer-modified-p buf) t)
-        (and (vp/sidebar--session-p buf) (vp/sidebar--working-p buf) t)))
+        (and (vp/sidebar-working-p buf) t)
+        (and (memq buf vp/sidebar--attention) t)
+        (buffer-local-value 'major-mode buf)))
 
 (defun vp/sidebar--buffer-path (buf)
   "File of BUF, else its directory, abbreviated."
@@ -227,12 +243,14 @@ from left to right as in Claude Code's status line."
   ;; Nobody sees it: the sidebar is closed or Emacs is in the background.
   (when-let* ((win (get-buffer-window vp/sidebar-name t))
               ((frame-focus-state (window-frame win))))
-    (with-current-buffer (window-buffer win)
+    (with-current-buffer vp/sidebar-name
       (with-silent-modifications
-        (let ((pos (point-min)))
-          (while (setq pos (text-property-any pos (point-max) 'vp/sidebar-spinner t))
-            (put-text-property pos (1+ pos) 'display (vp/sidebar--spinner-frame))
-            (setq pos (1+ pos))))
+        (save-excursion
+          (goto-char (point-min))
+          (let ((frame (vp/sidebar--spinner-frame)))
+            (while-let ((m (text-property-search-forward 'vp/sidebar-spinner t t)))
+              (put-text-property (prop-match-beginning m) (prop-match-end m)
+                                 'display frame))))
         (let ((pos (point-min)))
           (while (setq pos (text-property-any pos (point-max) 'vp/sidebar-shimmer t))
             (let* ((end (next-single-property-change pos 'vp/sidebar-shimmer nil (point-max)))
@@ -243,7 +261,7 @@ from left to right as in Claude Code's status line."
                 (put-text-property (+ pos i) (+ pos i 1) 'face
                                    (vp/sidebar--shimmer-face i peak)))
               (setq pos end)))))))
-  (unless (seq-some #'vp/sidebar--working-p (buffer-list))
+  (unless (seq-some #'vp/sidebar-working-p (buffer-list))
     (cancel-timer vp/sidebar--tick-timer)
     (setq vp/sidebar--tick-timer nil)))
 
@@ -251,22 +269,27 @@ from left to right as in Claude Code's status line."
 ;; `git status' runs async per group, at most once per
 ;; `vp/sidebar-git-interval'; a save or a Magit refresh forces it.
 
-(defun vp/sidebar--git-dirty-p (group)
-  "Non-nil if GROUP has uncommitted changes, as last checked."
-  (eq (car (gethash group vp/sidebar--git)) t))
+(defun vp/sidebar--git-mark (group)
+  "⎇ for a git repo GROUP, as in the mode line, or nil: dim when
+clean, `warning' with uncommitted changes, as last checked."
+  (when-let* ((entry (gethash group vp/sidebar--git))
+              ((not (eq (car entry) 'none))))
+    (propertize " ⎇" 'face (if (car entry) 'warning 'vp/sidebar-dim))))
 
 (defun vp/sidebar--git-check (groups)
   "Start `git status' for each group in GROUPS whose state is stale."
   (dolist (g groups)
     (let* ((group (car g))
            (entry (gethash group vp/sidebar--git))
+           ;; A new group shows no mark until git answers.
+           (state (if entry (car entry) 'none))
            (dir (vp/sidebar--group-dir group)))
       (when (and dir (file-directory-p dir)
                  ;; Not a repo: check again only when forced stale.
-                 (not (and (eq (car entry) 'none) (> (cdr entry) 0)))
+                 (not (and entry (eq state 'none) (> (cdr entry) 0)))
                  (> (- (float-time) (or (cdr entry) 0)) vp/sidebar-git-interval))
-        (puthash group (cons (car entry) (float-time)) vp/sidebar--git)
-        (vp/sidebar--git-run group dir (car entry))))))
+        (puthash group (cons state (float-time)) vp/sidebar--git)
+        (vp/sidebar--git-run group dir state)))))
 
 (defun vp/sidebar--git-run (group dir old)
   "Run `git status' in DIR for GROUP; redraw if it differs from OLD."
@@ -274,7 +297,8 @@ from left to right as in Claude Code's status line."
         (dirty nil))
     (make-process
      :name "vp-sidebar-git"
-     :command '("git" "status" "--porcelain")
+     ;; Any output means dirty, so git's warnings must not count.
+     :command '("sh" "-c" "exec git status --porcelain 2>/dev/null")
      :noquery t
      :filter (lambda (_proc _out) (setq dirty t))
      :sentinel
@@ -287,12 +311,11 @@ from left to right as in Claude Code's status line."
              (vp/sidebar--update t))))))))
 
 (defun vp/sidebar--git-stale (&rest _)
-  "Make the next update check git again: all groups, or the current one.
-Fits `after-save-hook' and `magit-post-refresh-hook'."
-  (if (buffer-file-name)
-      (when-let* ((entry (gethash (vp/sidebar--group (current-buffer)) vp/sidebar--git)))
-        (setcdr entry 0))
-    (maphash (lambda (_ entry) (setcdr entry 0)) vp/sidebar--git))
+  "Make the next update check git again for the current group.
+Fits `after-save-hook' and `magit-post-refresh-hook': a Magit buffer
+is in the group of its repo."
+  (when-let* ((entry (gethash (vp/sidebar--group (current-buffer)) vp/sidebar--git)))
+    (setcdr entry 0))
   (vp/sidebar--schedule))
 
 (add-hook 'after-save-hook #'vp/sidebar--git-stale)
@@ -307,10 +330,9 @@ Fits `after-save-hook' and `magit-post-refresh-hook'."
 
 (defun vp/sidebar--insert-row (row indent)
   "Insert a line for ROW, a (STATE . BUFFER) pair, after INDENT.
-A dim ● follows the label of a buffer with unsaved changes. A working
-session shows the Claude spinner instead of its icon and a shimmer on
-its name (see `vp/sidebar--tick'); an idle one, a dim robot."
-  (pcase-let ((`((,label ,modified ,working) . ,buf) row))
+A long label ends in … (see `vp/sidebar--cap'). A working
+session shows the spinner and shimmer of `vp/sidebar--tick'."
+  (pcase-let ((`((,label ,modified ,working ,waiting) . ,buf) row))
     (insert
      (propertize
       (concat
@@ -322,11 +344,11 @@ its name (see `vp/sidebar--tick'); an idle one, a dim robot."
               (nerd-icons-mdicon "nf-md-robot" :face 'vp/sidebar-dim))
              (t (with-current-buffer buf (nerd-icons-icon-for-buffer))))
        " "
-       (cond (working (propertize label 'face 'vp/sidebar-claude
-                                  'vp/sidebar-shimmer t))
-             ((memq buf vp/sidebar--attention)
-              (propertize label 'face 'vp/sidebar-attention))
-             (t label))
+       (propertize label
+                   'face (cond (working 'vp/sidebar-claude)
+                               (waiting 'vp/sidebar-attention))
+                   'vp/sidebar-shimmer working
+                   'vp/sidebar-cut t)
        (when modified (propertize " ●" 'face 'vp/sidebar-dim))
        " \n")
       'vp/sidebar buf
@@ -335,46 +357,103 @@ its name (see `vp/sidebar--tick'); an idle one, a dim robot."
       'mouse-face (list 'highlight)
       'help-echo (vp/sidebar--buffer-path buf)))))
 
+(defun vp/sidebar--group-icon (group face)
+  "Icon of GROUP in FACE: a server for @host, Org for org, else a folder."
+  (cond ((string-prefix-p "@" group) (nerd-icons-mdicon "nf-md-server" :face face))
+        ((equal group "org") (nerd-icons-sucicon "nf-custom-orgmode" :face face))
+        (t (nerd-icons-mdicon "nf-md-folder" :face face))))
+
 (defun vp/sidebar--insert-group (name rows)
   "Insert group NAME (a key) as a bold tag, then ROWS (STATE . BUFFER).
-A nil NAME (no folder) gets no tag. Thin gaps go around groups.
-A dot leads the tag: ○ open, ● folded. A * after the name means
-uncommitted git changes. A folded group hides its rows and shows
-their count after the tag. The parent folder comes last, so a
-narrow sidebar cuts only that; hovering shows the full key."
-  (let* ((folded (and name (member name vp/sidebar--folded)))
-         (line (and name (concat
-                (propertize (if folded "●" "○") 'face 'vp/sidebar-dim)
-                " " (propertize (concat (truncate-string-to-width
-                                         (vp/sidebar--group-label name)
-                                         vp/sidebar-tag-width nil nil "…")
-                                        (when (vp/sidebar--git-dirty-p name) "*")
-                                        (when folded (format " %d" (length rows))))
-                                'face 'vp/sidebar-tag)
-                (when-let* ((parent (vp/sidebar--group-parent name)))
-                  (propertize (concat " " parent) 'face 'vp/sidebar-dim))
-                " \n"))))
+A nil NAME (no folder) gets no tag. The icon of the tag is in the
+icon column of the ungrouped rows; the rows of the group are one
+column further in. A folded group colors its icon and shows its
+count, red when one of its buffers waits. The parent folder comes
+last, so `vp/sidebar--cap' cuts it first. Hovering shows the key."
+  (let ((folded (and name (member name vp/sidebar--folded))))
     (vp/sidebar--spacer)
     (when name
-      (insert (propertize line 'vp/sidebar-group name 'help-echo name)))
+      (let ((face (cond ((not folded) 'vp/sidebar-dim)
+                        ((seq-some (lambda (row) (nth 3 (car row))) rows)
+                         'vp/sidebar-attention)
+                        (t 'vp/sidebar-count))))
+        (insert
+         (propertize
+          (concat
+           " " (vp/sidebar--group-icon name face) " "
+           (propertize
+            (concat
+             (propertize (vp/sidebar--group-label name) 'face 'vp/sidebar-tag)
+             (when folded (propertize (format " %d" (length rows))
+                                      'face (list 'bold face)))
+             (vp/sidebar--git-mark name)
+             (when-let* ((parent (vp/sidebar--group-parent name)))
+               (propertize (concat " " parent) 'face 'vp/sidebar-dim)))
+            'vp/sidebar-cut t)
+           " \n")
+          'vp/sidebar-group name 'help-echo name))))
     (unless folded
       (dolist (row rows)
-        ;; The icon goes under the tag.
         (vp/sidebar--insert-row row (if name " " ""))))
     (vp/sidebar--spacer)))
+
+(defun vp/sidebar--wraps-p (bol win)
+  "Non-nil if the line at BOL takes more than one screen line in WIN."
+  (save-excursion
+    (goto-char bol)
+    (let ((eol (pos-eol)))
+      (and (= (vertical-motion 1 win) 1) (< (point) eol)))))
+
+(defun vp/sidebar--cap (win)
+  "Cut each line that does not fit on one screen line in WIN.
+The longest start of its `vp/sidebar-cut' text that fits stays, with
+a …. Rows wrap only so that the display tells what fits; a binary
+search finds it, as icons and text scale make the room hard to compute."
+  (save-excursion
+    (goto-char (point-min))
+    (while (not (eobp))
+      (let ((bol (point)))
+        (when-let* (((vp/sidebar--wraps-p bol win))
+                    (beg (text-property-any bol (pos-eol) 'vp/sidebar-cut t)))
+          (let* ((end (next-single-property-change beg 'vp/sidebar-cut nil (pos-eol)))
+                 (text (buffer-substring beg end))
+                 (lo 0)
+                 (hi (1- (length text)))
+                 (cut (lambda (n)
+                        (delete-region beg end)
+                        (goto-char beg)
+                        (insert (substring text 0 n)
+                                (apply #'propertize "…"
+                                       (text-properties-at (max 0 (1- n)) text)))
+                        (setq end (point)))))
+            (while (< lo hi)
+              (let ((mid (/ (+ lo hi 1) 2)))
+                (funcall cut mid)
+                (if (vp/sidebar--wraps-p bol win)
+                    (setq hi (1- mid))
+                  (setq lo mid))))
+            (funcall cut lo)))
+        (goto-char bol)
+        (forward-line 1)))))
 
 (defun vp/sidebar--draw ()
   "Redraw the sidebar from `vp/sidebar--groups'."
   (with-current-buffer vp/sidebar-name
-    (let ((at (get-text-property (point) 'vp/sidebar))
-          (inhibit-read-only t))
+    (let* ((at (get-text-property (point) 'vp/sidebar))
+           (win (get-buffer-window nil t))
+           ;; The erase moves it to the top, which undoes a scroll.
+           (start (window-start win))
+           (inhibit-read-only t))
       (erase-buffer)
       (pcase-dolist (`(,name . ,rows) vp/sidebar--groups)
         (vp/sidebar--insert-group name rows))
+      (vp/sidebar--cap win)
+      (setq vp/sidebar--font-width (default-font-width))
       (goto-char (or (vp/sidebar--pos at) (point-min)))
       ;; Point stays on rows: hl-line would mark a tag or a gap.
       (unless (get-text-property (point) 'vp/sidebar)
-        (vp/sidebar-next)))))
+        (vp/sidebar-next))
+      (set-window-start win (min start (point-max)) t))))
 
 (defun vp/sidebar--pos (value)
   "Position of the line whose `vp/sidebar' property is VALUE, or nil."
@@ -401,7 +480,9 @@ narrow sidebar cuts only that; hovering shows the full key."
 (defun vp/sidebar--update (&optional force)
   "Redraw the sidebar if it is on screen and its rows changed.
 FORCE non-nil redraws anyway."
-  (setq vp/sidebar--timer nil)
+  (when vp/sidebar--timer
+    (cancel-timer vp/sidebar--timer)
+    (setq vp/sidebar--timer nil))
   (when (get-buffer-window vp/sidebar-name t)
     (let ((groups (vp/sidebar--collect)))
       (vp/sidebar--git-check groups)
@@ -432,6 +513,13 @@ nil keeps the buffer name, which claude-code-ide looks sessions up by."
 ;; `vp/sidebar--git-stale'.
 (add-hook 'first-change-hook #'vp/sidebar--schedule)
 (add-hook 'after-revert-hook #'vp/sidebar--schedule)
+
+(defun vp/sidebar--after-undo ()
+  "Update the unsaved mark after an undo.
+An undo can make a buffer unmodified again, and that runs no hook."
+  (when (memq this-command '(undo undo-only undo-redo))
+    (vp/sidebar--schedule)))
+(add-hook 'post-command-hook #'vp/sidebar--after-undo)
 (add-hook 'window-buffer-change-functions #'vp/sidebar--follow)
 (add-hook 'window-selection-change-functions #'vp/sidebar--follow)
 
@@ -443,34 +531,30 @@ nil keeps the buffer name, which claude-code-ide looks sessions up by."
     (system-taskbar-badge (and vp/sidebar--attention
                                (length vp/sidebar--attention)))))
 
+(defun vp/sidebar--set-attention (bufs)
+  "Make BUFS the buffers that wait for user action."
+  (setq vp/sidebar--attention bufs)
+  (vp/sidebar--badge)
+  (vp/sidebar--schedule))
+
 (defun vp/sidebar-attention-mark (&rest _)
   "Mark the current buffer as waiting for user action, unless visible.
 Fits `ghostel-notification-functions'."
   (unless (or (get-buffer-window nil t)
               (memq (current-buffer) vp/sidebar--attention))
-    (push (current-buffer) vp/sidebar--attention)
-    (vp/sidebar--badge)
-    (vp/sidebar--update t)))
+    (vp/sidebar--set-attention (cons (current-buffer) vp/sidebar--attention))))
 
-(defun vp/sidebar--attention-clear (_frame)
+(defun vp/sidebar--attention-prune (&rest _)
   "Drop the marks of buffers that are on screen or dead."
   (let ((kept (seq-remove (lambda (buf)
                             (or (not (buffer-live-p buf))
                                 (get-buffer-window buf t)))
                           vp/sidebar--attention)))
     (unless (length= kept (length vp/sidebar--attention))
-      (setq vp/sidebar--attention kept)
-      (vp/sidebar--badge)
-      (vp/sidebar--update t))))
-(add-hook 'window-buffer-change-functions #'vp/sidebar--attention-clear)
-
-(defun vp/sidebar--attention-forget ()
-  "Drop the mark of the buffer being killed. Fits `kill-buffer-hook'."
-  (when (memq (current-buffer) vp/sidebar--attention)
-    (setq vp/sidebar--attention (delq (current-buffer) vp/sidebar--attention))
-    (vp/sidebar--badge)
-    (vp/sidebar--schedule)))
-(add-hook 'kill-buffer-hook #'vp/sidebar--attention-forget)
+      (vp/sidebar--set-attention kept))))
+(add-hook 'window-buffer-change-functions #'vp/sidebar--attention-prune)
+;; It runs after a kill too, when the buffer is dead.
+(add-hook 'buffer-list-update-hook #'vp/sidebar--attention-prune)
 
 ;;; Commands
 
@@ -517,12 +601,10 @@ and the group of a tag."
   "Visit the row at EVENT, or fold the group whose tag is at EVENT.
 Point does not move to a tag or a gap."
   (interactive "e")
-  (pcase (vp/sidebar--at-event event)
-    (`(,(and (pred bufferp) buf) . ,_)
-     (mouse-set-point event)
-     (vp/sidebar--show-buffer buf))
-    (`(nil . ,(and (pred stringp) group))
-     (vp/sidebar--toggle group))))
+  (pcase-let ((`(,buf . ,group) (vp/sidebar--at-event event)))
+    (cond (buf (mouse-set-point event)
+               (vp/sidebar--show-buffer buf))
+          (group (vp/sidebar--toggle group)))))
 
 (defun vp/sidebar-mouse-kill (event)
   "Kill the buffer of the row at EVENT."
@@ -532,7 +614,7 @@ Point does not move to a tag or a gap."
 
 (defun vp/sidebar--kill-group (group)
   "Kill the listed buffers of GROUP."
-  (dolist (row (alist-get group (vp/sidebar--collect) nil nil #'equal))
+  (dolist (row (alist-get group vp/sidebar--groups nil nil #'equal))
     (kill-buffer (cdr row))))
 
 (defun vp/sidebar--finder (path)
@@ -552,8 +634,9 @@ their own mouse buttons."
       (popup-menu
        `("Sidebar"
          ,@(when buf
-             (let ((path (expand-file-name (vp/sidebar--buffer-path buf))))
-               `(["Copy path" (kill-new ,(abbreviate-file-name path))]
+             (let* ((short (vp/sidebar--buffer-path buf))
+                    (path (expand-file-name short)))
+               `(["Copy path" (kill-new ,short)]
                  ["Show in Finder" (vp/sidebar--finder ,path)
                   :active ,(not (file-remote-p path))])))
          ,@(when group
@@ -602,7 +685,7 @@ recently used buffer."
                                  (if (member (car g) vp/sidebar--folded)
                                      (list bufs)
                                    (mapcar #'list bufs))))
-                             (vp/sidebar--collect))))
+                             vp/sidebar--groups)))
     (let* ((i (seq-position stops (current-buffer) (lambda (s b) (memq b s))))
            (stop (nth (mod (if i (+ i n) (if (> n 0) 0 -1)) (length stops)) stops)))
       (seq-find (lambda (b) (memq b stop)) (buffer-list)))))
@@ -637,6 +720,21 @@ With no sidebar on screen, step N buffers in the window's history."
                next (not (eq next buf)) (buffer-live-p next))
       (switch-to-buffer next))))
 
+(defun vp/sidebar-text-scale ()
+  "Scale the text of the sidebar if the mouse is over it, else of the
+current buffer. The last key picks the step: - smaller, 0 reset, else
+larger."
+  (interactive)
+  (pcase-let* ((`(,frame ,x . ,y) (mouse-position))
+               (win (and x (window-at x y frame))))
+    (with-current-buffer (if (and win (eq (window-buffer win) (get-buffer vp/sidebar-name)))
+                             vp/sidebar-name
+                           (current-buffer))
+      (text-scale-increase (pcase (event-basic-type last-command-event)
+                             (?- -1)
+                             (?0 0)
+                             (_ 1))))))
+
 (defvar-keymap vp/sidebar-mode-map
   :doc "n / e step, RET visits, g redraws. Mouse: 1 visits a row or
 folds a group, 2 kills, 3 opens the menu."
@@ -649,21 +747,43 @@ folds a group, 2 kills, 3 opens the menu."
   "<down-mouse-1>" #'ignore             ; no drag region, no flashing
   "<drag-mouse-1>" #'ignore
   "<mouse-1>" #'vp/sidebar-mouse-visit
-  "<down-mouse-2>" #'ignore
   "<mouse-2>" #'vp/sidebar-mouse-kill
-  "<down-mouse-3>" #'ignore
   "<mouse-3>" #'vp/sidebar-mouse-menu
   "<wheel-up>" #'vp/sidebar-wheel
   "<wheel-down>" #'vp/sidebar-wheel
   "<wheel-left>" #'ignore
   "<wheel-right>" #'ignore)
 
+(defun vp/sidebar--redraw (&rest _)
+  "Redraw the sidebar."
+  (vp/sidebar--update t))
+
+(defun vp/sidebar--font-check (_win)
+  "Redraw after the font size changes: the cap depends on it.
+Fits the local `pre-redisplay-functions'. A text scale or a change of
+the global default face (`global-text-scale-adjust') runs no hook
+that tells, so each redisplay compares the width."
+  (unless (eql (default-font-width) vp/sidebar--font-width)
+    (setq vp/sidebar--font-width (default-font-width))
+    ;; Not during redisplay.
+    (run-at-time 0 nil #'vp/sidebar--redraw)))
+
+(defun vp/sidebar--resized (win)
+  "Redraw if WIN, the sidebar, changed width.
+Fits the local `window-size-change-functions'. A height change, as
+when the minibuffer grows, does not change the cap. A new window has
+an old width of 0, but `vp/sidebar--show' drew it already."
+  (unless (memq (window-old-pixel-width win) (list 0 (window-pixel-width win)))
+    (vp/sidebar--redraw)))
+
 (define-derived-mode vp/sidebar-mode special-mode "Sidebar"
   "Buffers by remote host, org, project, or directory."
   (setq-local mode-line-format nil
-              truncate-lines t
+              ;; Rows wrap, for `vp/sidebar--cap'; a side window
+              ;; truncates by default.
+              truncate-lines nil
+              truncate-partial-width-windows nil
               cursor-type nil           ; the highlight shows the row
-              cursor-in-non-selected-windows nil
               ;; The frame border is the gutter. Rows pad one column on
               ;; each side inside the highlight.
               left-fringe-width 0
@@ -671,7 +791,15 @@ folds a group, 2 kills, 3 opens the menu."
               hl-line-sticky-flag t
               ;; Else its map shadows the wheel keys above.
               pixel-scroll-precision-mode nil
-              revert-buffer-function (lambda (&rest _) (vp/sidebar--update t)))
+              revert-buffer-function #'vp/sidebar--redraw)
+  ;; Redraws record no undo.
+  (buffer-disable-undo)
+  (add-hook 'window-size-change-functions #'vp/sidebar--resized nil t)
+  (add-hook 'pre-redisplay-functions #'vp/sidebar--font-check nil t)
+  ;; Until a redraw cuts a row that a resize made too long, it wraps.
+  ;; With no fringes, the continuation glyph takes a column; blank it.
+  (setq buffer-display-table (make-display-table))
+  (set-display-table-slot buffer-display-table 'wrap ?\s)
   (hl-line-mode 1))
 
 (defun vp/sidebar--show ()

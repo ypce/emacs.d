@@ -9,8 +9,8 @@
 (require 'claude-code-ide)
 
 (defvar desktop-save-buffer)
-(defvar vp/sidebar--working)
 (declare-function vp/sidebar-set-working "vp-sidebar")
+(declare-function vp/sidebar-working-p "vp-sidebar")
 
 (defun vp/claude-buffer-setup ()
   "Guard a Claude session against kills and save it with the desktop.
@@ -53,8 +53,9 @@ keeps its last part."
 
 (defun vp/claude--interrupt ()
   "End the working state on Esc: Claude Code runs no hook on interrupt."
-  (when (and (bound-and-true-p vp/sidebar--working)
-             (equal (this-command-keys-vector) [escape]))
+  (when (and (equal (this-command-keys-vector) [escape])
+             (featurep 'vp-sidebar)
+             (vp/sidebar-working-p (current-buffer)))
     (vp/sidebar-set-working (current-buffer) nil)))
 
 (defun vp/claude-desktop-misc (_dirname)

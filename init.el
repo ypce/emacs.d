@@ -437,12 +437,17 @@
   :load-path "lisp/"
   :commands (vp/sidebar-toggle
              vp/sidebar-attention-mark
+             vp/sidebar-set-working
              vp/sidebar-retitle
              vp/sidebar-desktop-restore)
   :bind (("s-l" . vp/sidebar-next-buffer)
          ("s-u" . vp/sidebar-previous-buffer)
          ("s-w" . vp/sidebar-kill-buffer)
-         ("s-f" . vp/sidebar-fold)))
+         ("s-f" . vp/sidebar-fold)
+         ("s-=" . vp/sidebar-text-scale)
+         ("s-+" . vp/sidebar-text-scale)
+         ("s--" . vp/sidebar-text-scale)
+         ("s-0" . vp/sidebar-text-scale)))
 
 
 ;;; Org -----

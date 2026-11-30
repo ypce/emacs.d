@@ -85,9 +85,11 @@ Rename a session with `/rename` to shorten its sidebar title.
   In a remote dir, a leading `/` means the remote root. Aliases (`ll`,
   `,` for `cd ..`, ...) live in `etc/eshell-aliases`.
 - Sidebar (`C-c e`): click a row to visit, a group title (or `s-f`) to
-  fold; middle-click kills, right-click opens a menu. Marks: `●` after a
-  name = unsaved, `*` after a group = uncommitted git changes, Claude
-  spinner = the session is working (dim robot = idle).
+  fold; middle-click kills, right-click opens a menu. `s-+` / `s--` /
+  `s-0` scale the sidebar text when the mouse is over it. Marks: `●` after a
+  name = unsaved; group icon = folder, server (`@host`) or Org;
+  coloured icon + count = folded (red if one waits); `⎇` after a group = git repo, orange with uncommitted
+  changes; Claude spinner = the session is working (dim robot = idle).
 - Shells: `C-x p t` / `C-x p e` show the project's terminal or eshell;
   `C-u` starts one more.
 - Scratchpad: `*scratch*` is persistent (`remember-notes`, file `notes`
