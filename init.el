@@ -189,7 +189,13 @@
 
 (use-package vertico
   :custom (vertico-count 20)
-  :config (vertico-mode 1))
+  :config
+  (vertico-mode 1)
+  ;; Vertico wraps an input line past 80% of the width (long OneDrive
+  ;; paths). Keep it one line: only that line scrolls, not the list.
+  (cl-defmethod vertico--resize-window :after (_height)
+    (setq-local truncate-lines t
+                auto-hscroll-mode 'current-line)))
 
 ;; Bundled with vertico.
 (use-package vertico-directory
