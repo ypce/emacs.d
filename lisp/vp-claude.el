@@ -4,6 +4,7 @@
 ;; files, which are not a public API:
 ;;   ~/.claude/projects/*/<id>.jsonl  transcripts (cwd, aiTitle)
 ;;   ~/.claude/sessions/<pid>.json    the session of a live process
+;; and the statusLine output (see `vp/claude-status-dir').
 ;;; Code:
 
 (require 'claude-code-ide)
@@ -11,6 +12,7 @@
 (defvar desktop-save-buffer)
 (declare-function vp/sidebar-set-working "vp-sidebar")
 (declare-function vp/sidebar-working-p "vp-sidebar")
+(declare-function ghostel-desktop-restore-buffer "ghostel-desktop")
 
 (defun vp/claude-buffer-setup ()
   "Guard a Claude session against kills and save it with the desktop.
@@ -58,36 +60,47 @@ keeps its last part."
              (vp/sidebar-working-p (current-buffer)))
     (vp/sidebar-set-working (current-buffer) nil)))
 
+(defun vp/claude--json (file)
+  "FILE parsed as JSON alists, or nil if it does not parse."
+  (ignore-errors
+    (with-temp-buffer
+      (insert-file-contents file)
+      (json-parse-buffer :object-type 'alist :null-object nil))))
+
+(defun vp/claude--pid-file (buf)
+  "Claude Code's pid file of the session in BUF, parsed, or nil."
+  (when-let* ((session (buffer-local-value 'claude-code-ide--session buf))
+              (pid (claude-code-ide-mcp-session-cli-pid session)))
+    (vp/claude--json (format "~/.claude/sessions/%s.json" pid))))
+
 (defun vp/claude-desktop-misc (_dirname)
   "This session as (ID DIR INSTANCE), from Claude Code's pid file.
 An unreadable file skips the session; an error would stop the whole
 desktop save."
-  (when-let* ((session claude-code-ide--session)
-              (pid (claude-code-ide-mcp-session-cli-pid session))
-              (s (ignore-errors
-                   (with-temp-buffer
-                     (insert-file-contents (format "~/.claude/sessions/%s.json" pid))
-                     (json-parse-buffer :object-type 'alist)))))
+  (when-let* ((s (vp/claude--pid-file (current-buffer))))
     (list (alist-get 'sessionId s) (alist-get 'cwd s)
-          (claude-code-ide-mcp-session-instance-name session))))
+          (claude-code-ide-mcp-session-instance-name claude-code-ide--session))))
 
-(defun vp/claude-desktop-restore (_file _name misc)
+(defun vp/claude-desktop-restore (file name misc)
   "Resume the session in MISC, (ID DIR INSTANCE), without showing it.
-Return the new buffer; the frameset restore puts it in its window."
+Return the new buffer; the frameset restore puts it in its window.
+It replaces ghostel's handler, so other terminals go to that one."
   (pcase-let ((`(,id ,dir ,instance) misc))
-    (when (and id (file-directory-p dir))
-      (let ((display-buffer-overriding-action
-             '(display-buffer-no-window (allow-no-window . t)))
-            ;; The prefix forces the name prompt, which claude-code-ide
-            ;; skips for a project's first instance; the stub answers it.
-            (current-prefix-arg '(4))
-            (before (buffer-list)))
-        (cl-letf (((symbol-function 'claude-code-ide--read-instance-name)
-                   (lambda (&rest _) instance)))
-          (vp/claude--start dir id))
-        (seq-find (lambda (b) (and (not (memq b before))
-                                   (buffer-local-value 'claude-code-ide--session b)))
-                  (buffer-list))))))
+    (if (not (string-prefix-p "*claude-code[" name))
+        (ghostel-desktop-restore-buffer file name misc)
+      (when (and id (file-directory-p dir))
+        (let ((display-buffer-overriding-action
+               '(display-buffer-no-window (allow-no-window . t)))
+              ;; The prefix forces the name prompt, which claude-code-ide
+              ;; skips for a project's first instance; the stub answers it.
+              (current-prefix-arg '(4))
+              (before (buffer-list)))
+          (cl-letf (((symbol-function 'claude-code-ide--read-instance-name)
+                     (lambda (&rest _) instance)))
+            (vp/claude--start dir id))
+          (seq-find (lambda (b) (and (not (memq b before))
+                                     (buffer-local-value 'claude-code-ide--session b)))
+                    (buffer-list)))))))
 
 (defun vp/claude--start (dir id)
   "Start claude-code-ide in DIR, resuming session ID.
@@ -149,6 +162,60 @@ A session whose cwd is gone is struck through."
     (unless (file-directory-p (cdr pick))
       (user-error "Directory is gone: %s" (cdr pick)))
     (vp/claude--start (cdr pick) (car pick))))
+
+;;; Cost
+;; The statusLine command etc/claude-status.sh keeps the
+;; last status of each session here. Its header tells what .prior and
+;; .day hold.
+
+(defvar vp/claude-status-dir "~/.cache/claude-status/")
+
+(defvar vp/claude--cost nil
+  "(SESSION . TODAY): the cost in USD of the last used session, or nil,
+and of all sessions today.")
+
+(defun vp/claude--cost-update ()
+  "Read the costs into `vp/claude--cost' while the sidebar is on screen."
+  (when (and (get-buffer-window "*Sidebar*" t)
+             (file-directory-p vp/claude-status-dir))
+    (let* ((day (format-time-string "%F"))
+           (last (seq-find (lambda (b) (buffer-local-value 'claude-code-ide--session b))
+                           (buffer-list)))
+           (id (and last (alist-get 'sessionId (vp/claude--pid-file last))))
+           (session nil)
+           (today 0))
+      ;; One file per session ever: parse only today's and the last one.
+      (dolist (f (directory-files vp/claude-status-dir t "\\.json\\'"))
+        (when (or (equal (file-name-base f) id)
+                  (equal day (format-time-string
+                              "%F" (file-attribute-modification-time (file-attributes f)))))
+          (let-alist (vp/claude--json f)
+            (when (and (equal .day.date day) .cost.total_cost_usd)
+              (setq today (+ today (- .cost.total_cost_usd .day.base))))
+            (when (equal .session_id id)
+              (setq session (+ (or .cost.total_cost_usd 0) (or .prior 0)))))))
+      (unless (equal (cons session today) vp/claude--cost)
+        (setq vp/claude--cost (cons session today))
+        (force-mode-line-update t)))))
+
+(defun vp/claude--usd (x)
+  "X dollars, with cents below $10."
+  (format (if (< x 10) "$%.2f" "$%.0f") x))
+
+(defun vp/claude-footer-cost ()
+  "Sidebar footer segment: the cost of the last used session, then of today."
+  (pcase-let ((`(,session . ,today) vp/claude--cost))
+    (when (and today (> today 0))
+      (propertize
+       (concat (and session (concat (vp/claude--usd session) " · "))
+               (propertize (vp/claude--usd today) 'face 'shadow))
+       'help-echo (format "Claude cost: %s session, %s today"
+                          (if session (vp/claude--usd session) "no")
+                          (vp/claude--usd today))))))
+
+(defvar vp/claude--cost-timer (run-with-timer 0 10 #'vp/claude--cost-update))
+(with-eval-after-load 'vp-sidebar
+  (add-hook 'vp/sidebar-footer-functions #'vp/claude-footer-cost))
 
 (provide 'vp-claude)
 ;;; vp-claude.el ends here

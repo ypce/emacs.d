@@ -71,6 +71,8 @@
   (initial-buffer-choice t)
   ;; *scratch* is the persistent scratchpad (file: notes).
   (remember-notes-buffer-name "*scratch*")
+  ;; Else startup writes it into empty notes, and they save it.
+  (initial-scratch-message nil)
   (kill-region-dwim 'emacs-word)
   (ring-bell-function 'ignore)
   (uniquify-buffer-name-style 'forward)
@@ -147,7 +149,9 @@
 ;; So C-x b lists the dirs visited in dired and eshell.
 (defun vp/recentf-track-dir ()
   "Add the current directory to `recentf-list'."
-  (recentf-add-file default-directory))
+  ;; The desktop restores dired buffers before recentf loads.
+  (when (bound-and-true-p recentf-mode)
+    (recentf-add-file default-directory)))
 
 (add-hook 'dired-mode-hook #'vp/recentf-track-dir)
 (add-hook 'eshell-directory-change-hook #'vp/recentf-track-dir)
@@ -713,8 +717,10 @@ Open the hub if it already exists."
   (desktop-save t)
   (desktop-load-locked-desktop 'check-pid)  ; a crash leaves its lock
   :config
-  (add-to-list 'desktop-buffer-mode-handlers
-               '(ghostel-mode . vp/claude-desktop-restore))
+  ;; ghostel adds its own handler as it loads, ahead of an earlier one.
+  (with-eval-after-load 'ghostel
+    (setf (alist-get 'ghostel-mode desktop-buffer-mode-handlers)
+          #'vp/claude-desktop-restore))
   (add-hook 'desktop-after-read-hook #'vp/sidebar-desktop-restore)
   (desktop-save-mode 1))
 

@@ -71,6 +71,13 @@ jq -r --arg pid "$PPID" '"(vp/claude-hook \($pid|tonumber) (quote tool) \(.tool_
 
 Rename a session with `/rename` to shorten its sidebar title.
 
+The sidebar footer shows the cost of the last used session and of
+today. Set the status line command in `~/.claude/settings.json`:
+
+```json
+"statusLine": {"type": "command", "command": "sh ~/.emacs.d/etc/claude-status.sh"}
+```
+
 ## Notes
 
 - Keys: all user commands are on `C-c <letter>` (the map is in the Keys
