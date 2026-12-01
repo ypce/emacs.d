@@ -1,4 +1,8 @@
 ;;; early-init.el --- early init -*- lexical-binding: t; -*-
+;;; Commentary:
+;; Settings that must be in effect before the first frame and before
+;; package activation.
+;;; Code:
 
 ;; Startup does 2 GCs instead of 23; pauses stay short.
 (setq gc-cons-threshold (* 16 1024 1024))

@@ -376,6 +376,7 @@
     (eglot-format-buffer)))
 
 (defun vp/go-format-on-save ()
+  "Format this buffer with eglot before each user save."
   (add-hook 'before-save-hook #'vp/eglot-format-on-save nil t))
 (add-hook 'go-ts-mode-hook #'vp/go-format-on-save)
 
@@ -616,6 +617,7 @@ The date is the file's last change; org-mem updates it on save."
 ;; each press, so turn it on only where a block exists. Insert a block
 ;; with C-c C-, m, then revert (C-x x g) to turn the mode on.
 (defun vp/org-mindmap-maybe ()
+  "Turn on `org-mindmap-mode' if the buffer has a mindmap block."
   (when (save-excursion
           (goto-char (point-min))
           (re-search-forward "^[ \t]*#\\+begin_mindmap\\b" nil t))
@@ -678,6 +680,7 @@ Open the hub if it already exists."
       (keymap-set ghostel-mode-map (concat area wheel) #'vp/ghostel-wheel))))
 
 (defun vp/ghostel-no-precision-scroll ()
+  "Turn off `pixel-scroll-precision-mode' in this buffer."
   (setq-local pixel-scroll-precision-mode nil))
 
 (defun vp/ghostel-wheel (event)
@@ -731,6 +734,7 @@ Open the hub if it already exists."
   (add-to-list 'eshell-modules-list 'eshell-elecslash))
 
 (defun vp/eshell-wrap-lines ()
+  "Wrap long lines in this eshell."
   (setq-local truncate-lines nil))
 
 ;; Not with-editor locally: pass splits its quoted sh -c string.
@@ -760,6 +764,7 @@ Open the hub if it already exists."
           :exclusive 'no)))
 
 (defun vp/eshell-completion-setup ()
+  "Set up history suggestions and the history save in this eshell."
   (add-hook 'completion-at-point-functions #'vp/eshell-history-capf nil t)
   (add-hook 'eshell-input-filter-functions #'vp/eshell-save-history 90 t)
   (setq-local completion-preview-minimum-symbol-length 1)

@@ -7,6 +7,7 @@
 ;; and the statusLine output (see `vp/claude-status-dir').
 ;;; Code:
 
+(eval-when-compile (require 'cl-lib))
 (require 'claude-code-ide)
 
 (defvar desktop-save-buffer)
@@ -96,7 +97,8 @@ An error would stop the whole desktop save."
 (defun vp/claude-desktop-restore (file name misc)
   "Resume the session in MISC, (ID DIR INSTANCE), without showing it.
 Return the new buffer; the frameset restore puts it in its window.
-It replaces ghostel's handler, so other terminals go to that one."
+It replaces ghostel's handler, so a terminal that is no session, by
+its NAME, goes to that one with FILE."
   (pcase-let ((`(,id ,dir ,instance) misc))
     (if (not (string-prefix-p "*claude-code[" name))
         (ghostel-desktop-restore-buffer file name misc)

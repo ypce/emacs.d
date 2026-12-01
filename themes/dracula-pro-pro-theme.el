@@ -13,8 +13,8 @@
 ;; mode-line, completions) plus magit and markdown-mode. Face
 ;; groups for packages not installed here (helm, company, icicles,
 ;; powerline, gnus, mu4e, js2/3, web-mode, undo-tree, whitespace, …)
-;; were removed from the upstream file; restore them from
-;; mine/themes/dracula-pro-pro-theme.el if such a package returns.
+;; were removed; restore them from the upstream Dracula PRO file if
+;; such a package returns.
 ;; GUI colors only: this config has no terminal frames.
 
 ;;; Code:

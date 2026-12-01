@@ -256,14 +256,15 @@ hue circle, one per tick, so the images stay few."
 ;; Faces of character I of a text N characters long, for the step of now.
 
 (defun vp/sidebar--shimmer-face (i n)
-  "A bright peak that sweeps over the text, a few columns past each end."
+  "Face of character I of N: a bright peak that sweeps over the text.
+The peak goes a few columns past each end."
   (pcase (abs (- i (- (mod vp/sidebar--ticks (+ n 6)) 3)))
     (0 `(:foreground ,(aref vp/sidebar-shimmer 0)))
     (1 `(:foreground ,(aref vp/sidebar-shimmer 1)))
     (_ 'vp/sidebar-claude)))
 
 (defun vp/sidebar-rainbow-face (i _n)
-  "A rainbow that runs over the text."
+  "Face of character I: a rainbow that runs over the text."
   `(:foreground ,(vp/sidebar-rainbow-color (- i))))
 
 (defun vp/sidebar--paint (prop face)
