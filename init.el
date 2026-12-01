@@ -57,6 +57,18 @@
 ;;; Basic Emacs options -----
 (use-package emacs
   :ensure nil
+  :hook ((prog-mode . display-line-numbers-mode)
+         ((prog-mode text-mode) . electric-pair-local-mode)
+         (prog-mode . hs-minor-mode))
+  :bind (("M-o" . other-window)
+         ("<remap> <capitalize-word>" . capitalize-dwim)
+         ("<remap> <upcase-word>" . upcase-dwim)
+         ("<remap> <downcase-word>" . downcase-dwim)
+         ("M-S-<down>" . duplicate-dwim)
+         ("C-s-f" . toggle-frame-fullscreen)
+         ("<escape>" . keyboard-escape-quit)
+         ("<remap> <kill-buffer>" . kill-current-buffer)
+         ("<remap> <list-buffers>" . ibuffer))
   :init
   ;; Not null-device: custom-save-all reads the file back and aborts.
   (setq custom-file (file-name-concat temporary-file-directory "emacs-custom.el"))
@@ -100,9 +112,6 @@
   (hs-cycle-filter 'hs-hideable-block-p)
   (hs-show-indicators t)
   (quit-window-kill-buffer '(help-mode))
-  :hook ((prog-mode . display-line-numbers-mode)
-         ((prog-mode text-mode) . electric-pair-local-mode)
-         (prog-mode . hs-minor-mode))
   :config
   (setq-default truncate-lines t
                 display-line-numbers-width 3
@@ -121,17 +130,7 @@
   ;; No right fringe (early-init.el): mark cut lines with a dim ….
   (prettify-special-glyphs-mode 1)
   (set-display-table-slot standard-display-table 'truncation
-                          (make-glyph-code ?… 'special-glyphs))
-
-  :bind (("M-o" . other-window)
-         ("<remap> <capitalize-word>" . capitalize-dwim)
-         ("<remap> <upcase-word>" . upcase-dwim)
-         ("<remap> <downcase-word>" . downcase-dwim)
-         ("M-S-<down>" . duplicate-dwim)
-         ("C-s-f" . toggle-frame-fullscreen)
-         ("<escape>" . keyboard-escape-quit)
-         ("<remap> <kill-buffer>" . kill-current-buffer)
-         ("<remap> <list-buffers>" . ibuffer)))
+                          (make-glyph-code ?… 'special-glyphs)))
 
 (keymap-global-unset "C-x C-z")   ; suspend-frame, too easy to fat-finger
 
@@ -208,10 +207,10 @@
 (use-package vertico-directory
   :ensure nil
   :after vertico
+  :hook (rfn-eshadow-update-overlay . vertico-directory-tidy)
   :bind (:map vertico-map
          ("DEL" . vertico-directory-delete-char)
-         ("M-DEL" . vertico-directory-delete-word))
-  :hook (rfn-eshadow-update-overlay . vertico-directory-tidy))
+         ("M-DEL" . vertico-directory-delete-word)))
 
 ;; Descriptions in vertico lists, and so in the embark action list.
 (use-package marginalia
@@ -303,6 +302,9 @@
   :ensure nil
   :hook ((dired-mode . dired-hide-details-mode)
          (dired-mode . hl-line-mode))
+  :bind (:map dired-mode-map
+         ("h" . dired-up-directory)
+         ("<mouse-2>" . dired-mouse-find-file))
   :init
   ;; BSD ls lacks -v and dirs-first; ls-lisp avoids coreutils.
   (setopt ls-lisp-use-insert-directory-program nil
@@ -317,10 +319,7 @@
   (dired-recursive-copies 'always)
   (dired-mouse-drag-files t)
   (dired-vc-rename-file t)
-  (dired-create-destination-dirs 'ask)
-  :bind (:map dired-mode-map
-         ("h" . dired-up-directory)
-         ("<mouse-2>" . dired-mouse-find-file)))
+  (dired-create-destination-dirs 'ask))
 
 (use-package nerd-icons
   :custom (nerd-icons-font-family "AeonikMono Nerd Font Mono"))
@@ -337,11 +336,10 @@
 (use-package treesit
   :ensure nil
   :when (treesit-available-p)
-  :config
+  :custom
   ;; Needs git and a C compiler. Each mode pins its grammar source.
-  (setopt treesit-auto-install-grammar 'always
-          treesit-enabled-modes
-          '(python-ts-mode bash-ts-mode go-ts-mode go-mod-ts-mode)))
+  (treesit-auto-install-grammar 'always)
+  (treesit-enabled-modes '(python-ts-mode bash-ts-mode go-ts-mode go-mod-ts-mode)))
 
 (use-package eglot
   :ensure nil
@@ -600,18 +598,17 @@ The date is the file's last change; org-mem updates it on save."
 
 (use-package org-node
   :after org   ; load with org so the indexing modes start
-  :init
+  :custom
   ;; Watch dirs are re-walked on the main thread; big trees stutter.
-  (setopt org-mem-watch-dirs (list org-directory))
+  (org-mem-watch-dirs (list org-directory))
+  (org-node-file-directory-ask (file-name-concat org-directory "topics"))
+  (org-node-display-sort-fn #'org-node-sort-by-file-mtime)
+  (org-node-affixation-fn #'vp/org-node-affix)
+  (org-node-alter-candidates t)   ; search matches tags and date too
   :config
-  (setopt org-node-file-directory-ask
-          (file-name-concat org-directory "topics"))
   (make-directory org-node-file-directory-ask t)
   (org-mem-updater-mode)
   (org-node-cache-mode)
-  (setopt org-node-display-sort-fn #'org-node-sort-by-file-mtime
-          org-node-affixation-fn #'vp/org-node-affix
-          org-node-alter-candidates t)   ; search matches tags and date too
   (add-hook 'org-mem-post-full-scan-functions #'vp/refresh-agenda-files)
   (add-hook 'org-mem-post-targeted-scan-functions #'vp/refresh-agenda-files))
 
