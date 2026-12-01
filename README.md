@@ -31,6 +31,7 @@ brew install fd          # consult-fd (C-c f)
 brew install pandoc      # markdown preview rendering
 brew install git         # magit, package-vc, treesit grammar builds
 brew install mermaid-cli # mmdc: markdown preview renders mermaid fences
+brew install pass        # optional: M-x password-store-copy
 ```
 
 Tree-sitter grammars build on first use and need git plus a C compiler
@@ -83,6 +84,47 @@ command in `~/.claude/settings.json`:
 The script needs jq and prints nothing, so Claude Code shows no status
 line. It keeps the last status of each session in
 `~/.cache/claude-status/`; the script header tells the fields.
+
+## Structure
+
+| File | Role |
+|---|---|
+| `early-init.el` | Settings that must apply before the first frame and before package activation |
+| `init.el` | All other settings, one section per area |
+| `lisp/vp-sidebar.el`, `lisp/vp-pomodoro.el` | Buffer sidebar and its footer timer |
+| `lisp/vp-claude.el` | Claude Code sessions: resume, restore, cost |
+| `themes/` | Vendored Dracula Pro |
+| `etc/`, `assets/`, `pandoc/` | Eshell aliases, the Claude status script, markdown preview files |
+| `REVIEW/` | Review reports and the check scripts |
+
+## Packages
+
+To add a package, add a `use-package` block to the section of
+`init.el` that it belongs to. Keyword order: `:hook`, `:bind`, `:init`,
+`:custom`, `:config`. The package installs at the next start. A
+package that is not on an archive uses `:vc`, as `claude-code-ide` does.
+
+- Each install or upgrade shows a review prompt first
+  (`package-review-policy`). A fresh setup thus asks once per package.
+- To remove a package, delete its block, then `M-x package-delete`.
+- Do not run `package-autoremove`: this config does not keep
+  `package-selected-packages`, so it offers to remove every package.
+
+## Checks
+
+```sh
+REVIEW/scripts/check.sh     # sandbox copy, byte-compile, smoke test
+REVIEW/scripts/startup.sh   # startup time, 5 runs
+REVIEW/scripts/checkdoc.sh
+REVIEW/scripts/runtime.sh   # cost of the sidebar timers
+```
+
+The scripts work on a copy of the config in `$TMPDIR/emacs-sandbox`,
+not on the running Emacs. `check.sh` must print no warning and
+`0 failed`. Run it after a config change and after a package upgrade:
+the smoke test also checks the claude-code-ide internals that
+`lisp/vp-claude.el` uses. The smoke test, `startup.sh` and
+`runtime.sh` open a frame for a few seconds.
 
 ## Notes
 
