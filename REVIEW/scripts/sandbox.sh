@@ -11,6 +11,6 @@ mkdir -p "$dst"
 rsync -a --delete \
   --include package-quickstart.elc --include "elpa/***" \
   --exclude .git --exclude REVIEW --exclude ".emacs.desktop*" \
-  --exclude backup --exclude auto-save-list --exclude "*.elc" --exclude "*.log" \
-  "$src/" "$dst/"
+  --exclude backup --exclude auto-save-list --exclude "*.elc" --exclude "*.log" --exclude /elc --exclude /smoke \
+  "$src/" "$dst/" >&2
 echo "$dst"

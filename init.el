@@ -27,6 +27,9 @@
                        (memq (use-package-as-symbol name) package-activated-list))
             (use-package-ensure-elpa name args state))))
 
+;; The vp-* modules. Not user-lisp/: its scrape costs 150 ms per start.
+(add-to-list 'load-path (expand-file-name "lisp" user-emacs-directory))
+
 
 ;;; Mode line -----
 ;; " -branch" or " :branch": the branch starts at index 2.
@@ -444,10 +447,8 @@
 (system-taskbar-mode 1)
 
 ;; Super keys pass through ghostel, so they work in Claude sessions.
-;; In lisp/, not user-lisp/: the user-lisp scrape costs 150 ms per start.
 (use-package vp-sidebar
   :ensure nil
-  :load-path "lisp/"
   :commands (vp/sidebar-toggle
              vp/sidebar-attention-mark
              vp/sidebar-set-working
@@ -459,7 +460,6 @@
 ;; Its segment in the sidebar footer.
 (use-package vp-pomodoro
   :ensure nil
-  :load-path "lisp/"
   :after vp-sidebar)
 
 
@@ -701,10 +701,8 @@ Open the hub if it already exists."
                '("\\`\\*claude-code\\[" (display-buffer-full-frame)))
   (add-hook 'ghostel-mode-hook #'vp/claude-buffer-setup))
 
-;; In lisp/ for the same reason as vp-sidebar.
 (use-package vp-claude
   :ensure nil
-  :load-path "lisp/"
   :commands (vp/claude-resume
              vp/claude-buffer-setup
              vp/claude-desktop-restore
