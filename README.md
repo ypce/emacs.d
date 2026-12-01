@@ -156,3 +156,5 @@ the smoke test also checks the claude-code-ide internals that
 - `C-c n a` opens the agenda dispatcher; `o` is the overview.
 - PATH: emacs-plus stores the shell PATH at `brew install` time
   (`EMACS_PLUS_PATH`). After a PATH change, `brew reinstall emacs-plus@31`.
+  Where no such PATH exists (nix, a Dock start), `init.el` adds the nix
+  profile, Homebrew, and `~/.local/bin` (its PATH section).

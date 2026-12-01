@@ -5,11 +5,13 @@
 
 ;;; PATH -----
 ;; A Dock or launchd start gets only the system PATH: add the nix
-;; profile (claude), Homebrew, and ~/.local/bin.
-(dolist (dir (reverse '("/etc/profiles/per-user/vp/bin" "/opt/homebrew/bin"
-                        "/Users/vp/.local/bin")))
-  (when (file-directory-p dir)
-    (add-to-list 'exec-path dir)
+;; profile (claude), Homebrew, and ~/.local/bin. A directory that is
+;; on the PATH already (emacs-plus) keeps its place.
+(dolist (dir (reverse (list (concat "/etc/profiles/per-user/" user-login-name "/bin")
+                            "/opt/homebrew/bin"
+                            (expand-file-name "~/.local/bin"))))
+  (when (and (file-directory-p dir) (not (member dir exec-path)))
+    (push dir exec-path)
     (setenv "PATH" (concat dir ":" (getenv "PATH")))))
 
 ;;; Server -----
