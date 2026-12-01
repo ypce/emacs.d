@@ -117,6 +117,9 @@
   (hs-cycle-filter 'hs-hideable-block-p)
   (hs-show-indicators t)
   (quit-window-kill-buffer '(help-mode))
+  ;; Flymake byte-compiles only trusted Lisp files.
+  (trusted-content (list (abbreviate-file-name
+                          (expand-file-name "lisp/" user-emacs-directory))))
   :config
   (setq-default truncate-lines t
                 display-line-numbers-width 3
