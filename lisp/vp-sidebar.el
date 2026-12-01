@@ -35,6 +35,10 @@ The desktop saves it; see `vp/sidebar-toggle-notes'.")
 color names. It goes through them in `vp/sidebar-focus-period'
 seconds; one color keeps it still.")
 
+(defvar vp/sidebar-focus-lightness 0.6
+  "HSL lightness of the focus bar colors. The theme's accents are
+pastel, about 0.75; lower is more vivid.")
+
 (defvar vp/sidebar-focus-period 15
   "Seconds of one round of `vp/sidebar-focus-colors'.")
 
@@ -284,8 +288,8 @@ and the length of TEXT. For the footer, which is no buffer text."
   "Draw the animation step of now. Only text properties change, not
 the rows. A working session: the spinner glyph, and a bright peak
 that sweeps over the name, as in Claude Code's status line. A buffer
-that waits: a rainbow that runs over the name, and the bar in the
-rainbow, which breathes."
+that waits: a rainbow that runs over the icon and name, and the bar
+in the rainbow, which breathes."
   (with-silent-modifications
     (let ((pos (point-min))
           (frame (vp/sidebar--spinner-frame))
@@ -296,7 +300,12 @@ rainbow, which breathes."
       (while pos
         (pcase (get-text-property pos 'vp/sidebar-anim)
           ('spinner (put-text-property pos (1+ pos) 'display frame))
-          ('bar (put-text-property pos (1+ pos) 'display bar)))
+          ('bar (put-text-property pos (1+ pos) 'display bar))
+          ;; Two columns before the name: the icon and a space.
+          ('icon (put-text-property
+                  pos (next-single-property-change pos 'vp/sidebar-anim nil (point-max))
+                  'face (list `(:foreground ,(vp/sidebar-rainbow-color 2))
+                              (get-text-property pos 'vp/sidebar-icon-face)))))
         (setq pos (next-single-property-change pos 'vp/sidebar-anim))))
     (vp/sidebar--paint 'vp/sidebar-shimmer #'vp/sidebar--shimmer-face)
     (vp/sidebar--paint 'vp/sidebar-rainbow #'vp/sidebar-rainbow-face)))
@@ -385,10 +394,16 @@ and a buffer that waits."
              (modified (propertize " " 'display (vp/sidebar--bar-image
                                                  (face-foreground 'vp/sidebar-modified nil t))))
              (t (propertize " " 'display `(space :width (,(vp/sidebar--edge-width))))))
-       (cond (working (propertize "·" 'face 'vp/sidebar-claude 'vp/sidebar-anim 'spinner))
-             ((vp/sidebar--session-p buf) ; sessions are ghostel too
-              (nerd-icons-mdicon "nf-md-robot" :face 'vp/sidebar-dim))
-             (t (with-current-buffer buf (nerd-icons-icon-for-buffer))))
+       (if working
+           (propertize "·" 'face 'vp/sidebar-claude 'vp/sidebar-anim 'spinner)
+         (let ((icon (if (vp/sidebar--session-p buf) ; sessions are ghostel too
+                         (nerd-icons-mdicon "nf-md-robot" :face 'vp/sidebar-dim)
+                       (with-current-buffer buf (nerd-icons-icon-for-buffer)))))
+           (if waiting
+               ;; The rainbow goes over the icon face, which keeps the font.
+               (propertize icon 'vp/sidebar-anim 'icon
+                           'vp/sidebar-icon-face (get-text-property 0 'face icon))
+             icon)))
        " "
        (propertize label
                    'vp/sidebar-shimmer working
@@ -432,18 +447,21 @@ and a buffer that waits."
 (defun vp/sidebar--focus-color ()
   "The focus bar color now: a blend of two neighbors in
 `vp/sidebar-focus-colors', in 16 steps per pair, so the images stay
-few."
-  (let* ((colors (mapcar (lambda (c) (if (symbolp c) (face-foreground c nil t) c))
+few, at `vp/sidebar-focus-lightness'."
+  (let* ((colors (mapcar (lambda (c)
+                           (color-name-to-rgb
+                            (if (symbolp c) (face-foreground c nil t) c)))
                          vp/sidebar-focus-colors))
-         (n (length colors)))
-    (if (= n 1)
-        (car colors)
-      (let* ((x (* n (/ (mod (float-time) vp/sidebar-focus-period) vp/sidebar-focus-period)))
-             (i (floor x)))
-        (vp/sidebar--hex
-         (color-blend (color-name-to-rgb (nth (mod (1+ i) n) colors))
-                      (color-name-to-rgb (nth i colors))
-                      (/ (round (* 16 (- x i))) 16.0)))))))
+         (n (length colors))
+         (rgb (if (= n 1)
+                  (car colors)
+                (let* ((x (* n (/ (mod (float-time) vp/sidebar-focus-period)
+                                  vp/sidebar-focus-period)))
+                       (i (floor x)))
+                  (color-blend (nth (mod (1+ i) n) colors) (nth i colors)
+                               (/ (round (* 16 (- x i))) 16.0))))))
+    (pcase-let ((`(,h ,s ,_) (apply #'color-rgb-to-hsl rgb)))
+      (vp/sidebar--hex (color-hsl-to-rgb h s vp/sidebar-focus-lightness)))))
 
 (defun vp/sidebar-hover-face ()
   "Mouse face of rows and footer buttons: `vp/sidebar-hover' on the
