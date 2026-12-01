@@ -42,8 +42,9 @@ pastel, about 0.75; lower is more vivid.")
 (defvar vp/sidebar-focus-period 15
   "Seconds of one round of `vp/sidebar-focus-colors'.")
 
-(defvar vp/sidebar-cursor-hue t
-  "Non-nil gives the cursor the color of the focus bar.")
+(defvar vp/sidebar-cursor-hue 0.7
+  "Non-nil gives the cursor the hue of the focus bar. A number is
+its lightness, as `vp/sidebar-focus-lightness' is the bar's.")
 
 (defvar vp/sidebar-footer-animate-functions nil
   "Functions that return non-nil while a footer segment animates.
@@ -444,10 +445,10 @@ and a buffer that waits."
 ;; The bar at the left edge of the row of the selected window's buffer.
 ;; Its color goes round `vp/sidebar-focus-colors'.
 
-(defun vp/sidebar--focus-color ()
+(defun vp/sidebar--focus-color (&optional lightness)
   "The focus bar color now: a blend of two neighbors in
 `vp/sidebar-focus-colors', in 16 steps per pair, so the images stay
-few, at `vp/sidebar-focus-lightness'."
+few, at LIGHTNESS or `vp/sidebar-focus-lightness'."
   (let* ((colors (mapcar (lambda (c)
                            (color-name-to-rgb
                             (if (symbolp c) (face-foreground c nil t) c)))
@@ -461,7 +462,7 @@ few, at `vp/sidebar-focus-lightness'."
                   (color-blend (nth (mod (1+ i) n) colors) (nth i colors)
                                (/ (round (* 16 (- x i))) 16.0))))))
     (pcase-let ((`(,h ,s ,_) (apply #'color-rgb-to-hsl rgb)))
-      (vp/sidebar--hex (color-hsl-to-rgb h s vp/sidebar-focus-lightness)))))
+      (vp/sidebar--hex (color-hsl-to-rgb h s (or lightness vp/sidebar-focus-lightness))))))
 
 (defun vp/sidebar-hover-face ()
   "Mouse face of rows and footer buttons: `vp/sidebar-hover' on the
@@ -510,10 +511,10 @@ and a copy fades out on the row it left."
   "Show the focus bar, and the cursor if `vp/sidebar-cursor-hue', in
 the color of now. Not while Emacs is in the background."
   (when (frame-focus-state)
-    (let ((color (vp/sidebar--focus-color)))
-      (when (and vp/sidebar-cursor-hue
-                 (not (equal color vp/sidebar--cursor-color)))
-        (set-cursor-color (setq vp/sidebar--cursor-color color))))
+    (when-let* ((hue vp/sidebar-cursor-hue)
+                (color (vp/sidebar--focus-color (and (numberp hue) hue)))
+                ((not (equal color vp/sidebar--cursor-color))))
+      (set-cursor-color (setq vp/sidebar--cursor-color color)))
     (when-let* (((get-buffer-window vp/sidebar-name))
                 ((not vp/sidebar--grow)))
       (with-current-buffer vp/sidebar-name
