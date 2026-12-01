@@ -3,6 +3,15 @@
 ;; Built-in-first config.
 ;;; Code:
 
+;;; PATH -----
+;; A Dock or launchd start gets only the system PATH: add the nix
+;; profile (claude), Homebrew, and ~/.local/bin.
+(dolist (dir (reverse '("/etc/profiles/per-user/vp/bin" "/opt/homebrew/bin"
+                        "/Users/vp/.local/bin")))
+  (when (file-directory-p dir)
+    (add-to-list 'exec-path dir)
+    (setenv "PATH" (concat dir ":" (getenv "PATH")))))
+
 ;;; Server -----
 ;; Child processes (Claude Code's C-g, git) edit in this Emacs, and
 ;; emacsclient --eval hot-patches it.
