@@ -8,18 +8,24 @@
 #           today's part is cost - base. A restart drops base by the
 #           cost before it.
 dir="$HOME/.cache/claude-status"
-mkdir -p "$dir"
+[ -d "$dir" ] || mkdir -p "$dir"
 json=$(cat)
-id=$(printf '%s' "$json" | jq -r '.session_id // empty')
+# Shell expansion: one jq run per status update, not two.
+id=${json#*\"session_id\"}
+id=${id#*\"}
+id=${id%%\"*}
 [ -n "$id" ] || exit 0
 f="$dir/$id.json"
-old=$(cat "$f" 2>/dev/null)
-printf '%s' "$json" | jq -c --arg day "$(date +%F)" --argjson old "${old:-null}" '
-  ($old.cost.total_cost_usd // 0) as $was
+[ -f "$f" ] && old=$f || old=/dev/null
+# $$ in the temp name: two updates of one session can overlap.
+printf '%s' "$json" | jq -c --slurpfile old "$old" '
+  (now | localtime | strftime("%F")) as $day
+  | $old[0] as $old
+  | ($old.cost.total_cost_usd // 0) as $was
   | (.cost.total_cost_usd // 0) as $now
   | (if $now < $was then $was else 0 end) as $reset
   | .prior = ($old.prior // 0) + $reset
   | .day = if $old.day.date == $day
            then {date: $day, base: ($old.day.base - $reset)}
-           else {date: $day, base: ($was - $reset)} end' > "$f.tmp" && mv "$f.tmp" "$f"
+           else {date: $day, base: ($was - $reset)} end' > "$f.$$" && mv "$f.$$" "$f"
 exit 0

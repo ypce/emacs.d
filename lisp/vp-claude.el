@@ -21,7 +21,10 @@ never sees a running command and kills a live session without asking."
   (when (string-prefix-p "*claude-code[" (buffer-name))
     (setq-local ghostel-query-before-killing t
                 desktop-save-buffer #'vp/claude-desktop-misc)
-    (add-hook 'pre-command-hook #'vp/claude--interrupt nil t)))
+    (add-hook 'pre-command-hook #'vp/claude--interrupt nil t)
+    ;; A switch to a session changes the last used one.
+    (add-hook 'window-buffer-change-functions #'vp/claude--cost-schedule nil t)
+    (add-hook 'window-selection-change-functions #'vp/claude--cost-schedule nil t)))
 
 ;;; Working state
 ;; Claude Code hooks in ~/.claude/settings.json call `vp/claude-hook'
@@ -40,6 +43,9 @@ matches no buffer and does nothing."
                     (buffer-list))))
     (vp/sidebar-set-working buf (not (eq state 'stop))
                             (and tool (vp/claude--activity tool arg description))))
+  ;; A claude outside Emacs adds to today's cost too.
+  (when (eq state 'stop)
+    (vp/claude--cost-schedule))
   nil)
 
 (defun vp/claude--activity (tool arg description)
@@ -73,13 +79,19 @@ keeps its last part."
               (pid (claude-code-ide-mcp-session-cli-pid session)))
     (vp/claude--json (format "~/.claude/sessions/%s.json" pid))))
 
+(defvar-local vp/claude--desktop-misc nil
+  "The last (ID DIR INSTANCE) that `vp/claude-desktop-misc' read.")
+
 (defun vp/claude-desktop-misc (_dirname)
   "This session as (ID DIR INSTANCE), from Claude Code's pid file.
-An unreadable file skips the session; an error would stop the whole
-desktop save."
-  (when-let* ((s (vp/claude--pid-file (current-buffer))))
-    (list (alist-get 'sessionId s) (alist-get 'cwd s)
-          (claude-code-ide-mcp-session-instance-name claude-code-ide--session))))
+At exit the pid file or the session can already be gone, so an
+unreadable file gives the last value that the desktop auto-save read.
+An error would stop the whole desktop save."
+  (if-let* ((s (vp/claude--pid-file (current-buffer))))
+      (setq vp/claude--desktop-misc
+            (list (alist-get 'sessionId s) (alist-get 'cwd s)
+                  (claude-code-ide-mcp-session-instance-name claude-code-ide--session)))
+    vp/claude--desktop-misc))
 
 (defun vp/claude-desktop-restore (file name misc)
   "Resume the session in MISC, (ID DIR INSTANCE), without showing it.
@@ -166,7 +178,7 @@ A session whose cwd is gone is struck through."
 ;;; Cost
 ;; The statusLine command etc/claude-status.sh keeps the
 ;; last status of each session here. Its header tells what .prior and
-;; .day hold.
+;; .day hold. A Stop hook and a switch to a session reread it.
 
 (defvar vp/claude-status-dir "~/.cache/claude-status/")
 
@@ -174,26 +186,38 @@ A session whose cwd is gone is struck through."
   "(SESSION . TODAY): the cost in USD of the last used session, or nil,
 and of all sessions today.")
 
+(defvar vp/claude--cost-timer nil)
+
+(defun vp/claude--cost-schedule (&rest _)
+  "Update the cost in 2 s: the status line can write after the Stop
+hook, and switches come in bursts."
+  (when vp/claude--cost-timer
+    (cancel-timer vp/claude--cost-timer))
+  (setq vp/claude--cost-timer (run-with-timer 2 nil #'vp/claude--cost-update)))
+
 (defun vp/claude--cost-update ()
-  "Read the costs into `vp/claude--cost' while the sidebar is on screen."
-  (when (and (get-buffer-window "*Sidebar*" t)
-             (file-directory-p vp/claude-status-dir))
+  "Read the costs into `vp/claude--cost'."
+  (when (file-directory-p vp/claude-status-dir)
     (let* ((day (format-time-string "%F"))
            (last (seq-find (lambda (b) (buffer-local-value 'claude-code-ide--session b))
                            (buffer-list)))
            (id (and last (alist-get 'sessionId (vp/claude--pid-file last))))
            (session nil)
            (today 0))
-      ;; One file per session ever: parse only today's and the last one.
+      ;; One file per session: parse only today's and the last one.
       (dolist (f (directory-files vp/claude-status-dir t "\\.json\\'"))
-        (when (or (equal (file-name-base f) id)
-                  (equal day (format-time-string
-                              "%F" (file-attribute-modification-time (file-attributes f)))))
-          (let-alist (vp/claude--json f)
-            (when (and (equal .day.date day) .cost.total_cost_usd)
-              (setq today (+ today (- .cost.total_cost_usd .day.base))))
-            (when (equal .session_id id)
-              (setq session (+ (or .cost.total_cost_usd 0) (or .prior 0)))))))
+        (let ((mtime (file-attribute-modification-time (file-attributes f))))
+          (cond
+           ((or (equal (file-name-base f) id)
+                (equal day (format-time-string "%F" mtime)))
+            (let-alist (vp/claude--json f)
+              (when (and (equal .day.date day) .cost.total_cost_usd)
+                (setq today (+ today (- .cost.total_cost_usd .day.base))))
+              (when (equal .session_id id)
+                (setq session (+ (or .cost.total_cost_usd 0) (or .prior 0))))))
+           ;; A resume after 30 idle days restarts the session total at 0.
+           ((time-less-p mtime (time-subtract nil (* 30 24 3600)))
+            (delete-file f)))))
       (unless (equal (cons session today) vp/claude--cost)
         (setq vp/claude--cost (cons session today))
         (force-mode-line-update t)))))
@@ -213,7 +237,7 @@ and of all sessions today.")
                           (if session (vp/claude--usd session) "no")
                           (vp/claude--usd today))))))
 
-(defvar vp/claude--cost-timer (run-with-timer 0 10 #'vp/claude--cost-update))
+(vp/claude--cost-update)
 (with-eval-after-load 'vp-sidebar
   (add-hook 'vp/sidebar-footer-functions #'vp/claude-footer-cost))
 

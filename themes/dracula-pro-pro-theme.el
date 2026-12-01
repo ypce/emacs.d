@@ -224,7 +224,12 @@
                            :foreground ,cyan
                            :weight bold)))
      (show-paren-match-expression ((t :inherit match)))
-     (show-paren-mismatch ((t :inherit font-lock-warning-face))))))
+     (show-paren-mismatch ((t :inherit font-lock-warning-face)))
+     ;; vp-sidebar, vp-pomodoro (lisp/)
+     (vp/sidebar-modified ((t :foreground ,orange)))
+     (vp/sidebar-dim ((t :foreground "#6E6A86")))
+     (vp/sidebar-hover ((t :foreground ,green)))
+     (vp/pomodoro-break ((t :foreground ,purple))))))
 
 (provide-theme 'dracula-pro-pro)
 

@@ -435,6 +435,9 @@
 (keymap-global-set "s-W" #'delete-frame)
 (keymap-global-set "s-O" #'other-frame)
 (keymap-global-set "s-t" #'project-dired)
+;; All buffers, the sidebar too; the last key picks the step.
+(dolist (key '("s-=" "s-+" "s--" "s-0"))
+  (keymap-global-set key #'global-text-scale-adjust))
 
 ;;; Buffer sidebar -----
 ;; The Dock badge counts the buffers that wait for input.
@@ -448,16 +451,16 @@
   :commands (vp/sidebar-toggle
              vp/sidebar-attention-mark
              vp/sidebar-set-working
-             vp/sidebar-retitle
              vp/sidebar-desktop-restore)
   :bind (("s-l" . vp/sidebar-next-buffer)
          ("s-u" . vp/sidebar-previous-buffer)
-         ("s-w" . vp/sidebar-kill-buffer)
-         ("s-f" . vp/sidebar-fold)
-         ("s-=" . vp/sidebar-text-scale)
-         ("s-+" . vp/sidebar-text-scale)
-         ("s--" . vp/sidebar-text-scale)
-         ("s-0" . vp/sidebar-text-scale)))
+         ("s-w" . vp/sidebar-kill-buffer)))
+
+;; Its segment in the sidebar footer.
+(use-package vp-pomodoro
+  :ensure nil
+  :load-path "lisp/"
+  :after vp-sidebar)
 
 
 ;;; Org -----
@@ -663,8 +666,6 @@ Open the hub if it already exists."
   (ghostel-timer-delay 0.016)   ; 60 fps while output streams; 30 by default
   ;; The 0.0 default crushes tall symbols (⏵ ⏸).
   (ghostel-glyph-scale-floor 0.8)
-  ;; Not a rename: the sidebar shows Claude Code's session title.
-  (ghostel-buffer-name-function #'vp/sidebar-retitle)
   :config
   ;; OSC 9 from a TUI that needs input. Desktop notifications still fire.
   (add-hook 'ghostel-notification-functions #'vp/sidebar-attention-mark)

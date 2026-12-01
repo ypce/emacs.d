@@ -71,12 +71,18 @@ jq -r --arg pid "$PPID" '"(vp/claude-hook \($pid|tonumber) (quote tool) \(.tool_
 
 Rename a session with `/rename` to shorten its sidebar title.
 
-The sidebar footer shows the cost of the last used session and of
-today. Set the status line command in `~/.claude/settings.json`:
+The sidebar footer shows the cost of the last used session (all its
+runs, resumes too) and of all sessions today. The costs are Claude
+Code's estimates at API list prices, not the bill. Set the status line
+command in `~/.claude/settings.json`:
 
 ```json
 "statusLine": {"type": "command", "command": "sh ~/.emacs.d/etc/claude-status.sh"}
 ```
+
+The script needs jq and prints nothing, so Claude Code shows no status
+line. It keeps the last status of each session in
+`~/.cache/claude-status/`; the script header tells the fields.
 
 ## Notes
 
@@ -91,12 +97,16 @@ today. Set the status line command in `~/.claude/settings.json`:
   dir (`cd =` lists them). History (10k) is written after each command.
   In a remote dir, a leading `/` means the remote root. Aliases (`ll`,
   `,` for `cd ..`, ...) live in `etc/eshell-aliases`.
-- Sidebar (`C-c e`): click a row to visit, a group title (or `s-f`) to
-  fold; middle-click kills, right-click opens a menu. `s-+` / `s--` /
-  `s-0` scale the sidebar text when the mouse is over it. Marks: `●` after a
-  name = unsaved; group icon = folder, server (`@host`) or Org;
-  coloured icon + count = folded (red if one waits); `⎇` after a group = git repo, orange with uncommitted
-  changes; Claude spinner = the session is working (dim robot = idle).
+- Sidebar (`C-c e`): vertical tabs, one row per buffer in the order it
+  opened, `*scratch*` first. Click visits, middle-click kills;
+  `s-l` / `s-u` step through the rows. `s-+` / `s--` / `s-0` scale
+  all text. `M-x vp/sidebar-toggle-notes` hides `*scratch*`. Left
+  bar: current row (cycles the theme accents; one color in
+  `vp/sidebar-focus-colors` keeps it still; the cursor takes the same
+  color unless `vp/sidebar-cursor-hue` is nil), orange = unsaved. Claude
+  spinner = the session is working (dim robot = idle); a rainbow name
+  and bar = waits for input. Footer: Claude cost, and a pomodoro
+  (click the timer).
 - Shells: `C-x p t` / `C-x p e` show the project's terminal or eshell;
   `C-u` starts one more.
 - Scratchpad: `*scratch*` is persistent (`remember-notes`, file `notes`
