@@ -21,6 +21,8 @@
 (use-package package
   :ensure nil
   :defer t
+  ;; Show the diff of an install or upgrade first.
+  :custom (package-review-policy t)
   :config
   (add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t))
 
