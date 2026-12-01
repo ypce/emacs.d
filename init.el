@@ -9,16 +9,21 @@
 (setenv "EDITOR" "emacsclient")
 (use-package server
   :ensure nil
+  :functions server-running-p
   :config
   (unless (server-running-p) (server-start)))
 
 
 ;;; Packages -----
+(require 'use-package)
+
 ;; package.el loads only to install: it costs ~200 ms per start.
-(with-eval-after-load 'package
+(use-package package
+  :ensure nil
+  :defer t
+  :config
   (add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t))
 
-(require 'use-package)
 (setopt use-package-always-ensure t)
 ;; The stock ensure loads package.el to check what is installed.
 (setopt use-package-ensure-function
@@ -160,6 +165,7 @@
 
 (use-package recentf
   :ensure nil
+  :functions recentf-add-file
   :hook (after-init . recentf-mode)
   :custom
   (recentf-max-saved-items 300)
@@ -343,6 +349,7 @@
 
 (use-package eglot
   :ensure nil
+  :functions (eglot-managed-p eglot-format-buffer)
   :hook ((python-ts-mode
           go-ts-mode
           bash-ts-mode
@@ -369,7 +376,6 @@
 (setopt go-ts-indent-offset 4)
 
 ;; User saves only: auto-save-visited-mode saves with this-command nil.
-(declare-function eglot-format-buffer "eglot")
 (defun vp/eglot-format-on-save ()
   "Format the buffer with eglot before a user save, when a server is attached."
   (when (and this-command (eglot-managed-p))
@@ -465,28 +471,6 @@
 ;;; Org -----
 (setopt org-directory (file-truename "~/Notes"))
 
-(defun vp/all-org-files ()
-  "All org files under `org-directory' except archive/ (refile targets)."
-  (directory-files-recursively
-   org-directory "\\.org\\'" nil
-   (lambda (dir) (not (string= (file-name-nondirectory dir) "archive")))))
-
-(defun vp/refresh-agenda-files (&rest _)
-  "Set `org-agenda-files': inbox.org, agenda.org, and files with the
-:agenda: filetag. Other notes stay out of the agenda but remain
-searchable (C-c n f, C-c n g)."
-  (interactive)
-  (setq org-agenda-files
-        (delete-dups
-         (append
-          (list (expand-file-name "inbox.org" org-directory)
-                (expand-file-name "agenda.org" org-directory))
-          (when (fboundp 'org-mem-all-entries)
-            (mapcar #'org-mem-entry-file
-                    (seq-filter
-                     (lambda (e) (member "agenda" (org-mem-entry-tags e)))
-                     (org-mem-all-entries))))))))
-
 (use-package org
   :ensure nil
   ;; org-indent-mode (org-startup-indented) sets the wrap prefixes.
@@ -559,6 +543,28 @@ searchable (C-c n f, C-c n g)."
 
   (add-hook 'org-capture-mode-hook #'delete-other-windows))
 
+(defun vp/all-org-files ()
+  "All org files under `org-directory' except archive/ (refile targets)."
+  (directory-files-recursively
+   org-directory "\\.org\\'" nil
+   (lambda (dir) (not (string= (file-name-nondirectory dir) "archive")))))
+
+(defun vp/refresh-agenda-files (&rest _)
+  "Set `org-agenda-files': inbox.org, agenda.org, and files with the
+:agenda: filetag. Other notes stay out of the agenda but remain
+searchable (C-c n f, C-c n g)."
+  (interactive)
+  (setq org-agenda-files
+        (delete-dups
+         (append
+          (list (expand-file-name "inbox.org" org-directory)
+                (expand-file-name "agenda.org" org-directory))
+          (when (fboundp 'org-mem-all-entries)
+            (mapcar #'org-mem-entry-file
+                    (seq-filter
+                     (lambda (e) (member "agenda" (org-mem-entry-tags e)))
+                     (org-mem-all-entries))))))))
+
 ;;; Org visuals -----
 (use-package org-modern
   :hook ((org-mode . org-modern-mode)
@@ -599,6 +605,8 @@ The date is the file's last change; org-mem updates it on save."
 
 (use-package org-node
   :after org   ; load with org so the indexing modes start
+  :functions (org-mem-all-entries org-mem-entry-file org-mem-entry-tags
+              org-mem-file-mtime org-node-prepend-olp)
   :custom
   ;; Watch dirs are re-walked on the main thread; big trees stutter.
   (org-mem-watch-dirs (list org-directory))
@@ -625,6 +633,7 @@ The date is the file's last change; org-mem updates it on save."
 
 (use-package org-mindmap
   :after org   ; loads the C-c C-, m template
+  :functions org-mindmap-mode
   :config (add-hook 'org-mode-hook #'vp/org-mindmap-maybe))
 
 (defun vp/new-project (title)
@@ -658,6 +667,7 @@ Open the hub if it already exists."
 ;;; Claude Code -----
 (use-package ghostel
   :defer t
+  :functions ghostel-alt-screen-p
   :custom
   ;; Outside elpa/ so package upgrades can't clobber a loaded module.
   (ghostel-module-directory (expand-file-name "ghostel/" user-emacs-directory))
@@ -683,6 +693,7 @@ Open the hub if it already exists."
   "Turn off `pixel-scroll-precision-mode' in this buffer."
   (setq-local pixel-scroll-precision-mode nil))
 
+(declare-function pixel-scroll-precision "pixel-scroll")
 (defun vp/ghostel-wheel (event)
   "Scroll the scrollback smoothly; ignore EVENT on the alternate screen."
   (interactive "e")
@@ -730,7 +741,10 @@ Open the hub if it already exists."
 (setopt eshell-banner-message "")
 
 ;; In a remote dir, a leading / means the remote root.
-(with-eval-after-load 'esh-module
+(use-package esh-module
+  :ensure nil
+  :defer t
+  :config
   (add-to-list 'eshell-modules-list 'eshell-elecslash))
 
 (defun vp/eshell-wrap-lines ()
@@ -751,6 +765,8 @@ Open the hub if it already exists."
   (eshell-write-history nil t))
 
 ;; Fish-style suggestions. Preview commands only, so TAB still pcompletes.
+(defvar eshell-last-output-end)
+(defvar eshell-history-ring)
 (defun vp/eshell-history-capf ()
   "Complete the whole input line from eshell history, newest first."
   (when (and (memq this-command completion-preview-commands)
@@ -773,6 +789,7 @@ Open the hub if it already exists."
 ;; esh-mode, not eshell: eshell-mode-map lives there.
 (use-package esh-mode
   :ensure nil
+  :functions (eshell-write-history ring-elements)
   :hook (((eshell-mode eshell-directory-change) . vp/eshell-export-editor)
          (eshell-mode . vp/eshell-wrap-lines)
          (eshell-mode . vp/eshell-completion-setup))
