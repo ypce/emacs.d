@@ -47,6 +47,8 @@ period". The config sets `sentence-end-double-space` to nil.
 | feat: review packages before an install or upgrade | M2 |
 | fix: treesit options back in :config, no load message at start | S5, partly reverted |
 | docs: README structure, packages, and checks | P2, P3, H2 |
+| fix: org helpers before the org block | Q1 |
+| fix: review policy applies after the installs of a fresh setup | M2 |
 
 Outside git: `ob-mermaid` deleted from `elpa/` (P1), and
 `org-clock-save.el` deleted (H1).
@@ -62,14 +64,18 @@ Outside git: `ob-mermaid` deleted from `elpa/` (P1), and
   takes effect only after its block, and the helper functions must
   come before the block that names them in `:hook`.
 
+- Q1: the org helpers stay before the org block, with a `defvar` for
+  `org-directory` and `org-agenda-files`. A fresh setup loads org
+  during init, and its `:config` calls the helpers.
+- M2: `package-review-policy` is set on the last line of `init.el`,
+  so the installs of a fresh setup do not ask. A fresh-clone test in a
+  sandbox installed all 27 packages with no prompt.
+- F6: the stale `site-start.elc` is removed.
+- P4: `claude-code-ide` is at upstream `3e742ae`; the smoke test passes.
+
 ## Open
 
-- F6: `rm /opt/homebrew/share/emacs/site-lisp/site-start.elc`. Not done:
-  the file is outside the repo.
-- M2 side effect: a fresh setup now asks for a review once per
-  package. To undo, revert the `package-review-policy` commit.
-- P4: `claude-code-ide` is 2 months behind upstream. After
-  `M-x package-vc-upgrade`, run `REVIEW/scripts/check.sh`.
+- Merge the branch to `main`.
 
 ## Later, with Emacs 32
 

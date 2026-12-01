@@ -21,8 +21,6 @@
 (use-package package
   :ensure nil
   :defer t
-  ;; Show the diff of an install or upgrade first.
-  :custom (package-review-policy t)
   :config
   (add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t))
 
@@ -863,4 +861,8 @@ Open the hub if it already exists."
 
 (put 'narrow-to-region 'disabled nil)
 (put 'set-goal-column 'disabled nil)
+
+;; Show the diff of a later install or upgrade first. Last, so the
+;; installs of a fresh setup, which run above, do not ask.
+(setopt package-review-policy t)
 ;;; init.el ends here

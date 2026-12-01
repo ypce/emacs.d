@@ -104,8 +104,8 @@ To add a package, add a `use-package` block to the section of
 `:custom`, `:config`. The package installs at the next start. A
 package that is not on an archive uses `:vc`, as `claude-code-ide` does.
 
-- Each install or upgrade shows a review prompt first
-  (`package-review-policy`). A fresh setup thus asks once per package.
+- A later install or upgrade shows a review prompt first
+  (`package-review-policy`). The installs of a fresh setup do not ask.
 - To remove a package, delete its block, then `M-x package-delete`.
 - Do not run `package-autoremove`: this config does not keep
   `package-selected-packages`, so it offers to remove every package.
