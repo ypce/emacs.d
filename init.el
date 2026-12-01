@@ -478,6 +478,30 @@
 ;;; Org -----
 (setopt org-directory (file-truename "~/Notes"))
 
+(defvar org-directory)
+(defvar org-agenda-files)
+(defun vp/all-org-files ()
+  "All org files under `org-directory' except archive/ (refile targets)."
+  (directory-files-recursively
+   org-directory "\\.org\\'" nil
+   (lambda (dir) (not (string= (file-name-nondirectory dir) "archive")))))
+
+(defun vp/refresh-agenda-files (&rest _)
+  "Set `org-agenda-files' to inbox.org, agenda.org and the :agenda: files.
+Notes with no :agenda: filetag stay out of the agenda but remain
+searchable (C-c n f, C-c n g)."
+  (interactive)
+  (setq org-agenda-files
+        (delete-dups
+         (append
+          (list (expand-file-name "inbox.org" org-directory)
+                (expand-file-name "agenda.org" org-directory))
+          (when (fboundp 'org-mem-all-entries)
+            (mapcar #'org-mem-entry-file
+                    (seq-filter
+                     (lambda (e) (member "agenda" (org-mem-entry-tags e)))
+                     (org-mem-all-entries))))))))
+
 (use-package org
   :ensure nil
   ;; org-indent-mode (org-startup-indented) sets the wrap prefixes.
@@ -549,28 +573,6 @@
           org-outline-path-complete-in-steps nil)
 
   (add-hook 'org-capture-mode-hook #'delete-other-windows))
-
-(defun vp/all-org-files ()
-  "All org files under `org-directory' except archive/ (refile targets)."
-  (directory-files-recursively
-   org-directory "\\.org\\'" nil
-   (lambda (dir) (not (string= (file-name-nondirectory dir) "archive")))))
-
-(defun vp/refresh-agenda-files (&rest _)
-  "Set `org-agenda-files' to inbox.org, agenda.org and the :agenda: files.
-Notes with no :agenda: filetag stay out of the agenda but remain
-searchable (C-c n f, C-c n g)."
-  (interactive)
-  (setq org-agenda-files
-        (delete-dups
-         (append
-          (list (expand-file-name "inbox.org" org-directory)
-                (expand-file-name "agenda.org" org-directory))
-          (when (fboundp 'org-mem-all-entries)
-            (mapcar #'org-mem-entry-file
-                    (seq-filter
-                     (lambda (e) (member "agenda" (org-mem-entry-tags e)))
-                     (org-mem-all-entries))))))))
 
 ;;; Org visuals -----
 (use-package org-modern
