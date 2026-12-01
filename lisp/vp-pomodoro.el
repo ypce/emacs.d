@@ -19,8 +19,9 @@
   :group 'convenience)
 
 (defvar vp/pomodoro--state nil
-  "(PHASE . END): focus or break until the float time END, or over
-(the focus is over, the break waits for a click).")
+  "The running phase as (PHASE . END), or nil.
+PHASE is focus or break until the float time END, or over: the focus
+is over, and the break waits for a click.")
 
 (defvar vp/pomodoro--timer nil
   "Timer that shows the minutes left and ends a phase.")
@@ -50,8 +51,8 @@
       (vp/pomodoro--set (and (eq phase 'focus) 'over)))))
 
 (defun vp/pomodoro ()
-  "Start a pomodoro focus; after a focus, start the break. Stop the
-pomodoro while a phase runs."
+  "Start a pomodoro focus; after a focus, start the break.
+Stop the pomodoro while a phase runs."
   (interactive)
   (vp/pomodoro--set (pcase (car vp/pomodoro--state)
                       ('nil 'focus)
@@ -65,11 +66,12 @@ pomodoro while a phase runs."
   "<mode-line> <mouse-1>" #'vp/pomodoro)
 
 (defun vp/pomodoro-footer ()
-  "Sidebar footer segment: a dim timer when off. While a phase runs, an
-hourglass whose sand runs out with the phase, and the minutes left.
-They go from the muted color of the phase to the rainbow as the phase
-runs out. After a focus, a rainbow that runs, as on a buffer that
-waits. Hover colors it; `mode-line-highlight' would draw a border."
+  "Sidebar footer segment: the pomodoro.
+A dim timer when off. While a phase runs, an hourglass whose sand
+runs out with the phase, and the minutes left. They go from the muted
+color of the phase to the rainbow as the phase runs out. After a
+focus, a rainbow that runs, as on a buffer that waits. Hover colors
+it; `mode-line-highlight' would draw a border."
   (propertize
    (pcase-let ((`(,phase . ,end) vp/pomodoro--state))
      (concat

@@ -50,9 +50,9 @@ matches no buffer and does nothing."
   nil)
 
 (defun vp/claude--activity (tool arg description)
-  "Short text for TOOL run on ARG: DESCRIPTION if there is one, else
-\"Edit init.el\". An MCP tool drops its mcp__SERVER__ prefix; a path
-keeps its last part."
+  "Short text for TOOL run on ARG, or DESCRIPTION if there is one.
+The text is like \"Edit init.el\". An MCP tool drops its mcp__SERVER__
+prefix; a path keeps its last part."
   (if (and description (not (string-empty-p description)))
       description
     (let ((arg (car (split-string (string-trim arg) "\n"))))
@@ -185,14 +185,16 @@ A session whose cwd is gone is struck through."
 (defvar vp/claude-status-dir "~/.cache/claude-status/")
 
 (defvar vp/claude--cost nil
-  "(SESSION . TODAY): the cost in USD of the last used session, or nil,
-and of all sessions today.")
+  "The costs in USD as (SESSION . TODAY).
+SESSION is the cost of the last used session, or nil; TODAY is the
+cost of all sessions today.")
 
 (defvar vp/claude--cost-timer nil)
 
 (defun vp/claude--cost-schedule (&rest _)
-  "Update the cost in 2 s: the status line can write after the Stop
-hook, and switches come in bursts."
+  "Update the cost in 2 s.
+The status line can write after the Stop hook, and switches come in
+bursts."
   (when vp/claude--cost-timer
     (cancel-timer vp/claude--cost-timer))
   (setq vp/claude--cost-timer (run-with-timer 2 nil #'vp/claude--cost-update)))

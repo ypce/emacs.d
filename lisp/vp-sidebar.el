@@ -22,8 +22,9 @@
 (defconst vp/sidebar-name "*Sidebar*")
 
 (defvar vp/sidebar-width 22
-  "Sidebar width in columns. A drag of its border sets it, and the
-desktop saves it. A long row ends in the truncation glyph.")
+  "Sidebar width in columns.
+A drag of its border sets it, and the desktop saves it. A long row
+ends in the truncation glyph.")
 
 (defvar vp/sidebar-hide-notes nil
   "Non-nil hides the *scratch* notes row while no window shows them.
@@ -31,20 +32,21 @@ The desktop saves it; see `vp/sidebar-toggle-notes'.")
 
 (defvar vp/sidebar-focus-colors
   [ansi-color-green ansi-color-cyan ansi-color-blue ansi-color-magenta ansi-color-yellow]
-  "Colors of the focus bar: faces, whose foreground the theme sets, or
-color names. It goes through them in `vp/sidebar-focus-period'
-seconds; one color keeps it still.")
+  "Colors of the focus bar: faces or color names.
+A face gives its foreground, which the theme sets. The bar goes
+through the colors in `vp/sidebar-focus-period' seconds; one color
+keeps it still.")
 
 (defvar vp/sidebar-focus-lightness 0.6
-  "HSL lightness of the focus bar colors. The theme's accents are
-pastel, about 0.75; lower is more vivid.")
+  "HSL lightness of the focus bar colors.
+The theme's accents are pastel, about 0.75; lower is more vivid.")
 
 (defvar vp/sidebar-focus-period 15
   "Seconds of one round of `vp/sidebar-focus-colors'.")
 
 (defvar vp/sidebar-cursor-hue 0.7
-  "Non-nil gives the cursor the hue of the focus bar. A number is
-its lightness, as `vp/sidebar-focus-lightness' is the bar's.")
+  "Non-nil gives the cursor the hue of the focus bar.
+A number is its lightness, as `vp/sidebar-focus-lightness' is the bar's.")
 
 (defvar vp/sidebar-footer-animate-functions nil
   "Functions that return non-nil while a footer segment animates.
@@ -52,8 +54,8 @@ The animation then runs with Emacs in the background too, as for a
 buffer that waits. Call `vp/sidebar-tick-start' when one starts.")
 
 (defconst vp/sidebar-grow [0.2 0.45 0.7 0.9 1.0]
-  "Height of the focus bar at each step of its grow-in on a new row,
-as a part of the full height. A step is 30 ms.")
+  "Height of the focus bar at each step of its grow-in on a new row.
+Each height is a part of the full height. A step is 30 ms.")
 
 (defconst vp/sidebar-spinner ["·" "✢" "✳" "✶" "✻" "✽" "✻" "✶" "✳" "✢"]
   "Frames of the working spinner, as Claude Code draws it.")
@@ -87,8 +89,8 @@ The focus bar covers it: the mode line shows that state anyway."
   "Listed buffers in the order they opened.")
 
 (defvar vp/sidebar--rows nil
-  "Rows as last drawn: ((STATE . BUFFER)...). STATE is what a row
-shows; see `vp/sidebar--row-state'.")
+  "Rows as last drawn: ((STATE . BUFFER)...).
+STATE is what a row shows; see `vp/sidebar--row-state'.")
 
 (defvar vp/sidebar--attention nil
   "Buffers that wait for user action while not displayed.")
@@ -208,18 +210,19 @@ that waits for user action. MODE picks the icon."
         (buffer-local-value 'major-mode buf)))
 
 (defun vp/sidebar--track ()
-  "Bring `vp/sidebar--order' up to date: drop the buffers that are gone
-or unlisted, add the new ones at the end. It runs while the sidebar
-is closed too, so the order stays the open order."
+  "Bring `vp/sidebar--order' up to date.
+Drop the buffers that are gone or unlisted, and add the new ones at
+the end. It runs while the sidebar is closed too, so the order stays
+the open order."
   (let ((live (seq-filter #'vp/sidebar--listed-p (buffer-list))))
     (setq vp/sidebar--order
           (nconc (seq-filter (lambda (b) (memq b live)) vp/sidebar--order)
                  (seq-remove (lambda (b) (memq b vp/sidebar--order)) live)))))
 
 (defun vp/sidebar--collect ()
-  "Listed buffers as ((STATE . BUFFER)...), in tab order: the *scratch*
-notes first, then `vp/sidebar--order'. A change of STATE makes
-`vp/sidebar--update' redraw."
+  "Listed buffers as ((STATE . BUFFER)...), in tab order.
+The *scratch* notes come first, then `vp/sidebar--order'. A change of
+STATE makes `vp/sidebar--update' redraw."
   (mapcar (lambda (buf) (cons (vp/sidebar--row-state buf) buf))
           (sort vp/sidebar--order
                 :key (lambda (b) (if (vp/sidebar--notes-p b) 0 1)))))
@@ -248,8 +251,8 @@ While it works, ACTIVITY replaces the title in its row."
   (aref vp/sidebar-spinner (mod vp/sidebar--ticks (length vp/sidebar-spinner))))
 
 (defun vp/sidebar-rainbow-color (step)
-  "The rainbow color STEP hue steps on from now: 20 steps go round the
-hue circle, one per tick, so the images stay few."
+  "The rainbow color STEP hue steps on from now.
+20 steps go round the hue circle, one per tick, so the images stay few."
   (vp/sidebar--hex
    (color-hsl-to-rgb (/ (mod (+ step vp/sidebar--ticks) 20) 20.0) 1.0 0.72)))
 
@@ -268,8 +271,8 @@ The peak goes a few columns past each end."
   `(:foreground ,(vp/sidebar-rainbow-color (- i))))
 
 (defun vp/sidebar--paint (prop face)
-  "Give each character of each run of PROP text the face that FACE
-returns for its index and the run length."
+  "Give each character of each run of PROP text a face from FACE.
+FACE is a function of the character's index and the run length."
   (let ((pos (point-min)))
     (while (setq pos (text-property-any pos (point-max) prop t))
       (let* ((end (next-single-property-change pos prop nil (point-max)))
@@ -279,19 +282,20 @@ returns for its index and the run length."
         (setq pos end)))))
 
 (defun vp/sidebar-painted (text face)
-  "TEXT with each character in the face that FACE returns for its index
-and the length of TEXT. For the footer, which is no buffer text."
+  "TEXT with each character in a face from FACE.
+FACE is a function of the character's index and the length of TEXT.
+For the footer, which is no buffer text."
   (let ((n (length text)))
     (apply #'concat
            (seq-map-indexed (lambda (c i) (propertize (string c) 'face (funcall face i n)))
                             text))))
 
 (defun vp/sidebar--animate ()
-  "Draw the animation step of now. Only text properties change, not
-the rows. A working session: the spinner glyph, and a bright peak
-that sweeps over the name, as in Claude Code's status line. A buffer
-that waits: a rainbow that runs over the icon and name, and the bar
-in the rainbow, which breathes."
+  "Draw the animation step of now.
+Only text properties change, not the rows. A working session: the
+spinner glyph, and a bright peak that sweeps over the name, as in
+Claude Code's status line. A buffer that waits: a rainbow that runs
+over the icon and name, and the bar in the rainbow, which breathes."
   (with-silent-modifications
     (let ((pos (point-min))
           (frame (vp/sidebar--spinner-frame))
@@ -313,10 +317,10 @@ in the rainbow, which breathes."
     (vp/sidebar--paint 'vp/sidebar-rainbow #'vp/sidebar-rainbow-face)))
 
 (defun vp/sidebar--tick ()
-  "Step the animation of the rows and the footer; stop when no session
-works, no buffer waits and no footer segment animates. Not while
-nobody sees it: the sidebar is closed, or Emacs is in the background
-and nothing waits."
+  "Step the animation of the rows and the footer.
+Stop when no session works, no buffer waits and no footer segment
+animates. Draw nothing while nobody sees it: the sidebar is closed,
+or Emacs is in the background and nothing waits."
   (setq vp/sidebar--ticks (1+ vp/sidebar--ticks))
   (let ((footer (run-hook-with-args-until-success
                  'vp/sidebar-footer-animate-functions)))
@@ -334,14 +338,15 @@ and nothing waits."
 ;;; Drawing
 
 (defun vp/sidebar--edge-width ()
-  "Width in pixels of the first column, the bar's: a column and two
-pixels, so the glow does not touch the icon."
+  "Width in pixels of the first column, which holds the bar.
+It is a column and two pixels, so the glow does not touch the icon."
   (+ vp/sidebar--font-width 2))
 
 (defun vp/sidebar--bar-image (color &optional size alpha)
-  "The bar at the left edge in COLOR, SIZE (0-1) of its full height
-and ALPHA opaque, as an image. COLOR is a color, which gets lighter
-to the top, or a list of colors from top to bottom.
+  "The bar at the left edge in COLOR, as an image.
+It has SIZE (0-1) of its full height and is ALPHA opaque. COLOR is a
+color, which gets lighter to the top, or a list of colors from top to
+bottom.
 An SVG, as wide as `vp/sidebar--edge-width' and as tall as the line:
 a round bar with a gradient, a glow, a shine and a spark at the top.
 A space cannot look like that, and a ▌ glyph is a pixel taller than
@@ -447,9 +452,9 @@ and a buffer that waits."
 ;; Its color goes round `vp/sidebar-focus-colors'.
 
 (defun vp/sidebar--focus-color (&optional lightness)
-  "The focus bar color now: a blend of two neighbors in
-`vp/sidebar-focus-colors', in 16 steps per pair, so the images stay
-few, at LIGHTNESS or `vp/sidebar-focus-lightness'."
+  "The focus bar color now, at LIGHTNESS or `vp/sidebar-focus-lightness'.
+It is a blend of two neighbors in `vp/sidebar-focus-colors', in 16
+steps per pair, so the images stay few."
   (let* ((colors (mapcar (lambda (c)
                            (color-name-to-rgb
                             (if (symbolp c) (face-foreground c nil t) c)))
@@ -466,22 +471,22 @@ few, at LIGHTNESS or `vp/sidebar-focus-lightness'."
       (vp/sidebar--hex (color-hsl-to-rgb h s (or lightness vp/sidebar-focus-lightness))))))
 
 (defun vp/sidebar-hover-face ()
-  "Mouse face of rows and footer buttons: `vp/sidebar-hover' on the
-text and icon. A new list each call: equal values on adjacent rows
-would highlight them as one span."
+  "Mouse face of rows and footer buttons: `vp/sidebar-hover'.
+A new list each call: equal values on adjacent rows would highlight
+them as one span."
   (list 'vp/sidebar-hover))
 
 (defun vp/sidebar--bar-frame ()
-  "Draw the focus bar in the color of now, at the size of the grow-in
-step; the copy on the row it left fades out meanwhile."
+  "Draw the focus bar in the color of now, at the grow-in size.
+The copy on the row it left fades out meanwhile."
   (let ((color (vp/sidebar--focus-color))
         (size (if vp/sidebar--grow (aref vp/sidebar-grow vp/sidebar--grow) 1)))
     (overlay-put vp/sidebar--bar 'display (vp/sidebar--bar-image color size))
     (overlay-put vp/sidebar--ghost 'display (vp/sidebar--bar-image color 1 (- 1 size)))))
 
 (defun vp/sidebar--mark ()
-  "Put the focus bar on the row at point. On a new row it grows in,
-and a copy fades out on the row it left."
+  "Put the focus bar on the row at point.
+On a new row it grows in, and a copy fades out on the row it left."
   (let ((buf (get-text-property (pos-bol) 'vp/sidebar))
         (old vp/sidebar--marked))
     (move-overlay vp/sidebar--bar (pos-bol) (1+ (pos-bol)))
@@ -509,8 +514,9 @@ and a copy fades out on the row it left."
     (vp/sidebar--cancel vp/sidebar--grow-timer)))
 
 (defun vp/sidebar--hue-tick ()
-  "Show the focus bar, and the cursor if `vp/sidebar-cursor-hue', in
-the color of now. Not while Emacs is in the background."
+  "Show the focus bar and the cursor in the color of now.
+The cursor only if `vp/sidebar-cursor-hue'. Not while Emacs is in the
+background."
   (when (frame-focus-state)
     (when-let* ((hue vp/sidebar-cursor-hue)
                 (color (vp/sidebar--focus-color (and (numberp hue) hue)))

@@ -550,8 +550,8 @@
    (lambda (dir) (not (string= (file-name-nondirectory dir) "archive")))))
 
 (defun vp/refresh-agenda-files (&rest _)
-  "Set `org-agenda-files': inbox.org, agenda.org, and files with the
-:agenda: filetag. Other notes stay out of the agenda but remain
+  "Set `org-agenda-files' to inbox.org, agenda.org and the :agenda: files.
+Notes with no :agenda: filetag stay out of the agenda but remain
 searchable (C-c n f, C-c n g)."
   (interactive)
   (setq org-agenda-files
