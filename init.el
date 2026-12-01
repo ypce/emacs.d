@@ -347,10 +347,12 @@
 (use-package treesit
   :ensure nil
   :when (treesit-available-p)
-  :custom
+  ;; Not :custom: it loads treesit with a message in the echo area.
+  :config
   ;; Needs git and a C compiler. Each mode pins its grammar source.
-  (treesit-auto-install-grammar 'always)
-  (treesit-enabled-modes '(python-ts-mode bash-ts-mode go-ts-mode go-mod-ts-mode)))
+  (setopt treesit-auto-install-grammar 'always
+          treesit-enabled-modes
+          '(python-ts-mode bash-ts-mode go-ts-mode go-mod-ts-mode)))
 
 (use-package eglot
   :ensure nil
