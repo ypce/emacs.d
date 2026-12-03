@@ -14,6 +14,11 @@
     (push dir exec-path)
     (setenv "PATH" (concat dir ":" (getenv "PATH")))))
 
+;; Claude sessions in Emacs must not inherit a parent session's env.
+(setq process-environment
+      (seq-remove (lambda (v) (string-match-p "\\`\\(CLAUDE\\|AI_AGENT=\\)" v))
+                  process-environment))
+
 ;;; Server -----
 ;; Child processes (Claude Code's C-g, git) edit in this Emacs, and
 ;; emacsclient --eval hot-patches it.
@@ -727,6 +732,7 @@ Open the hub if it already exists."
   (unless (ghostel-alt-screen-p)
     (pixel-scroll-precision event)))
 
+(declare-function claude-code-ide--cleanup-all-sessions "claude-code-ide")
 (use-package claude-code-ide
   :vc (:url "https://github.com/manzaltu/claude-code-ide.el" :rev :newest)
   :commands claude-code-ide-menu
@@ -735,6 +741,9 @@ Open the hub if it already exists."
   (claude-code-ide-use-side-window nil)
   :config
   (claude-code-ide-emacs-tools-setup)
+  ;; The desktop saves the session buffers before this kills them.
+  (remove-hook 'kill-emacs-hook #'claude-code-ide--cleanup-all-sessions)
+  (add-hook 'kill-emacs-hook #'claude-code-ide--cleanup-all-sessions 90)
   (add-to-list 'display-buffer-alist
                '("\\`\\*claude-code\\[" (display-buffer-full-frame)))
   (add-hook 'ghostel-mode-hook #'vp/claude-buffer-setup))
@@ -759,6 +768,9 @@ Open the hub if it already exists."
     (setf (alist-get 'ghostel-mode desktop-buffer-mode-handlers)
           #'vp/claude-desktop-restore))
   (add-hook 'desktop-after-read-hook #'vp/sidebar-desktop-restore)
+  ;; early-init.el sets these; a saved value must not override it.
+  (dolist (p '(alpha-background ns-background-blur ns-alpha-elements))
+    (setf (alist-get p frameset-filter-alist) :never))
   (desktop-save-mode 1))
 
 

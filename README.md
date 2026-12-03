@@ -9,8 +9,16 @@ start.
 ### Emacs
 
 ```sh
+mkdir -p ~/.config/emacs-plus
+cat > ~/.config/emacs-plus/build.yml <<'EOF'
+icon: liquid-glass
+patches:
+  - frame-transparency
+EOF
 brew install emacs-plus@31
 ```
+
+The patch gives the transparent frame (`early-init.el`).
 
 Run `Emacs.app`; no daemon. It starts a server, so `emacsclient` and
 `$EDITOR` reach it. Quit and reopen to apply changes: the desktop

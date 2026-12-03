@@ -20,6 +20,11 @@
 
 (push '(undecorated-round . t) default-frame-alist)
 
+;; Needs the frame-transparency patch (README). Text stays opaque.
+(push '(alpha-background . 0.8) default-frame-alist)
+(push '(ns-background-blur . 20) default-frame-alist)
+(push '(ns-alpha-elements ns-alpha-all) default-frame-alist)
+
 (push '(internal-border-width . 12) default-frame-alist)
 ;; Cut lines show … in the text instead (init.el).
 (push '(right-fringe . 0) default-frame-alist)
