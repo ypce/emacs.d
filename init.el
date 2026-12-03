@@ -453,8 +453,8 @@
 ;; iTerm convention.
 (keymap-global-set "s-d" #'split-window-right)
 (keymap-global-set "s-D" #'split-window-below)
-(keymap-global-set "s-q" #'delete-window)
-(keymap-global-set "s-Q" #'delete-other-windows)
+(keymap-global-set "s-w" #'delete-window)
+(keymap-global-set "s-o" #'delete-other-windows)   ; "only"
 (keymap-global-set "s-T" #'make-frame-command)
 (keymap-global-set "s-W" #'delete-frame)
 (keymap-global-set "s-O" #'other-frame)
@@ -462,6 +462,12 @@
 ;; All buffers, the sidebar too; the last key picks the step.
 (dolist (key '("s-=" "s-+" "s--" "s-0"))
   (keymap-global-set key #'global-text-scale-adjust))
+;; Defaults of the macOS port that repeat a C- or M- key. s-C, the
+;; color panel, can freeze Emacs when it closes.
+(dolist (key '("s-C" "s-q" "s-S" "s-p" "s-," "s-&" "s-^" "s-`" "s-~" "s-'"
+               "s-g" "s-F" "s-j" "s-L" "s-|" "s-M" "s-?" "s-:" "s-y" "s-m"
+               "s-<left>" "s-<right>" "s-<kp-bar>"))
+  (keymap-global-unset key))
 
 ;;; Buffer sidebar -----
 ;; The Dock badge counts the buffers that wait for input.
@@ -476,7 +482,7 @@
              vp/sidebar-desktop-restore)
   :bind (("s-l" . vp/sidebar-next-buffer)
          ("s-u" . vp/sidebar-previous-buffer)
-         ("s-w" . vp/sidebar-kill-buffer)))
+         ("s-k" . vp/sidebar-kill-buffer)))
 
 ;; Its segment in the sidebar footer.
 (use-package vp-pomodoro
@@ -693,6 +699,9 @@ Open the hub if it already exists."
   (ghostel-timer-delay 0.016)   ; 60 fps while output streams; 30 by default
   ;; The 0.0 default crushes tall symbols (⏵ ⏸).
   (ghostel-glyph-scale-floor 0.8)
+  ;; A second, smaller frame on a session must not shrink the terminal.
+  (window-adjust-process-window-size-function
+   #'window-adjust-process-window-size-largest)
   :config
   ;; OSC 9 from a TUI that needs input. Desktop notifications still fire.
   (add-hook 'ghostel-notification-functions #'vp/sidebar-attention-mark)
